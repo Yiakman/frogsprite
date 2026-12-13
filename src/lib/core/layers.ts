@@ -26,14 +26,9 @@ export const isLinked = (layer: Layer): layer is Linked => 'from' in layer;
  * The buffer a painting verb writes into, or a refusal. A linked layer has none — its art lives in
  * the sprite it names — so this is where every painting verb stops, with the two ways forward.
  *
- * Here rather than in commands.ts for the reason selection.ts gives about its own two decisions:
- * this is a *policy*, node cannot load commands.ts to test one, and an untested policy in that file
- * is how the first version of this shipped returning itself instead of the pixels — infinite
- * recursion that `tsc` accepts silently, because it types an unconditionally self-calling function
- * as `never` and has nothing to say about it.
- *
- * Resolve it **once** per command and reuse the result. It reads like a property and is a guard, so
- * a call left inside a per-pixel loop costs a proxy trap per pixel for no reason.
+ * Kept as a pure core helper alongside `flatten` and `shownAs` so every painting command shares
+ * one guard. Resolve it **once** per command and reuse the result rather than inside a per-pixel
+ * loop.
  */
 export function paintable(layer: Layer): Uint8Array {
 	if (isLinked(layer))
