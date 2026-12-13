@@ -71,10 +71,10 @@ export function createContext(session: Session) {
 			throw new Error('download: true requires a browser or headless output host');
 		session.host.download(data, filename);
 	};
-	const deliverBlob = (blob: Blob, filename: string) => {
+	const deliverBlob = async (blob: Blob, filename: string) => {
 		if (!session.host.downloadBlob)
 			throw new Error('download: true requires a browser or headless output host');
-		session.host.downloadBlob(blob, filename);
+		await session.host.downloadBlob(blob, filename);
 	};
 	const deliverJSON = (data: unknown, filename: string) => {
 		if (!session.host.downloadJSON)

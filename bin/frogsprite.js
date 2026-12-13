@@ -3,11 +3,13 @@
 import { createServer } from 'node:http'
 import { createReadStream, existsSync, statSync, readFileSync } from 'node:fs'
 import { join, extname, normalize, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { exec } from 'node:child_process'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const distDir = resolve(__dirname, '../dist')
+const srcHeadless = resolve(__dirname, '../src/lib/headless.ts')
+const distHeadless = resolve(distDir, 'headless.js')
 const pkgJsonPath = resolve(__dirname, '../package.json')
 
 const MIME_TYPES = {
@@ -28,7 +30,7 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
 }
 
-function parseArgs(args) {
+function parseServerArgs(args) {
   const options = {
     port: 5173,
     host: 'localhost',
@@ -63,6 +65,29 @@ function parseArgs(args) {
   return options
 }
 
+function parseRunArgs(args) {
+  const options = {
+    script: '',
+    outDir: process.cwd(),
+    help: false,
+  }
+
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]
+    if (arg === '--help' || arg === '-h') {
+      options.help = true
+    } else if (arg === '--out' || arg === '-o') {
+      options.outDir = args[++i] || process.cwd()
+    } else if (arg.startsWith('--out=')) {
+      options.outDir = arg.split('=')[1] || process.cwd()
+    } else if (!arg.startsWith('-') && !options.script) {
+      options.script = arg
+    }
+  }
+
+  return options
+}
+
 function getVersion() {
   try {
     const pkg = JSON.parse(readFileSync(pkgJsonPath, 'utf8'))
@@ -77,15 +102,22 @@ function showHelp() {
 🐸 frogsprite — pixel-sprite editor for LLM agents & humans
 
 Usage:
-  npx -y frogsprite [options]
+  npx -y frogsprite [options]                  Launch the browser editor
+  npx -y frogsprite run <script> [--out <dir>] Run a script headlessly in Node
 
-Options:
+Server options:
   -p, --port <number>   Port to listen on (default: 5173, or next open port)
       --host <host>     Host to bind to (default: localhost)
   -o, --open            Open browser automatically (default: true)
       --no-open         Do not open browser
   -v, --version         Show frogsprite version
   -h, --help            Show this help message
+
+Headless runner options:
+  -o, --out <dir>       Output directory for { download: true } exports (default: cwd)
+
+Headless scripts receive \`globalThis.frogsprite\`, and if the script exports a
+default function it is invoked as \`await defaultExport(frogsprite)\`.
 `)
 }
 
@@ -100,6 +132,42 @@ function openBrowser(url) {
   exec(start, () => {
     // Ignore errors opening browser (e.g. headless environments)
   })
+}
+
+async function runHeadless(args) {
+  const options = parseRunArgs(args)
+  if (options.help) {
+    showHelp()
+    process.exit(0)
+  }
+  if (!options.script) {
+    console.error('Error: `frogsprite run` requires a script path (e.g. `frogsprite run build.mjs --out ./out`)')
+    process.exit(1)
+  }
+
+  const scriptPath = resolve(options.script)
+  if (!existsSync(scriptPath)) {
+    console.error(`Error: script not found at ${scriptPath}`)
+    process.exit(1)
+  }
+
+  const headlessEntry = existsSync(srcHeadless) ? srcHeadless : distHeadless
+  if (!existsSync(headlessEntry)) {
+    console.error('Error: headless bundle not found. Run "npm run build" first.')
+    process.exit(1)
+  }
+
+  const { createFrogsprite } = await import(pathToFileURL(headlessEntry).href)
+  const fs = createFrogsprite({
+    outDir: options.outDir,
+    onWrite: (file) => console.log(`[frogsprite] wrote ${file}`),
+  })
+  globalThis.frogsprite = fs
+
+  const mod = await import(pathToFileURL(scriptPath).href)
+  if (typeof mod.default === 'function') {
+    await mod.default(fs)
+  }
 }
 
 function startServer(port, host, open) {
@@ -182,9 +250,15 @@ function startServer(port, host, open) {
   process.on('SIGTERM', shutdown)
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2)
-  const options = parseArgs(args)
+
+  if (args[0] === 'run') {
+    await runHeadless(args.slice(1))
+    return
+  }
+
+  const options = parseServerArgs(args)
 
   if (options.help) {
     showHelp()
@@ -199,4 +273,7 @@ function main() {
   startServer(options.port, options.host, options.open)
 }
 
-main()
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err)
+  process.exit(1)
+})

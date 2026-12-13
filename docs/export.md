@@ -2,7 +2,11 @@
 
 > The three export scopes — sprite stills, animation clips, whole projects — and every format: SVG, PNG, ICO, APNG, spritesheet, ZIP.
 
-Each returns its data (and also downloads a file when passed `{ download: true }`).
+Each returns its data (and also downloads a file in the browser — or writes it straight to disk in
+headless Node mode — when passed `{ download: true }`). PNG-based exports (`export_png`,
+`export_normal_map`, `export_spritesheet`, `contact_sheet`, `export_lit`, `export_apng`,
+`export_ico`, `export_zip`) are **async** (encoded via pure-JS `CompressionStream('deflate')` with
+no `<canvas>` required) and must be `await`ed.
 
 Exports operate at three distinct scopes — know which you want:
 - **Sprite stills** (`export_png`, `export_svg`, `export_ico`): the **currently selected sprite** (or `sprite` by name).
@@ -15,14 +19,14 @@ Exports operate at three distinct scopes — know which you want:
   plain string as its UTF-8 bytes. `export_zip` returns one of itself for free, so moving a set
   across a boundary is one comparison rather than the hash-both-sides dance.
   ```js
-  await frogsprite.sha256(frogsprite.export_png({ scale: 1 }));
+  await frogsprite.sha256(await frogsprite.export_png({ scale: 1 }));
   ```
 - `export_svg({ sprite?, scale?, download? })` → SVG string, horizontal runs merged
-- `export_png({ sprite?, scale = 8, download?, show? })` → `data:image/png;base64,…`
-- `export_ico({ sprite?, sizes = [16, 32, 48], download? })` → Promise of `data:image/x-icon;base64,…`
+- `export_png({ sprite?, scale = 8, download?, show? })` → **async**, `data:image/png;base64,…`
+- `export_ico({ sprite?, sizes = [16, 32, 48], download? })` → **async**, `data:image/x-icon;base64,…`
 - `export_animated_svg({ animation?, scale?, effects?, transitions?, download? })` → one animation
   as a self-contained looping SVG — the active one, or `animation` by name
-- `export_apng({ animation?, scale = 8, effects?, transitions?, download?, show?, dataUrl? })` → **one
+- `export_apng({ animation?, scale = 8, effects?, transitions?, download?, show?, dataUrl? })` → **async**, **one
   animation as an animated PNG**, and the answer to "can I have this as a gif". Returns
   `{ animation, file, frames, width, height, bytes }` — the file itself only for `dataUrl: true`,
   since an animation is the one export big enough that a data URL would bury a console; `download`
@@ -35,10 +39,10 @@ Exports operate at three distinct scopes — know which you want:
   compression; what GIF still buys is universal embedding, and an APNG's fallback wherever it is not
   understood is its first frame, shown as an ordinary still PNG
   ```js
-  frogsprite.export_apng({ show: true });                   // look at it
-  frogsprite.export_apng({ scale: 4, download: true });     // and keep it
+  await frogsprite.export_apng({ show: true });                   // look at it
+  await frogsprite.export_apng({ scale: 4, download: true });     // and keep it
   ```
-- `contact_sheet({ animation?, cols = 4, scale = 2, gap?, effects?, transitions?, download?, show? })` →
+- `contact_sheet({ animation?, cols = 4, scale = 2, gap?, effects?, transitions?, download?, show? })` → **async**,
   every frame of the active animation as one numbered PNG grid. Playback shows one frame at a time and a screenshot catches
   whichever was up, so a fault in frame 9 stays invisible until it goes past; on a sheet it is
   obvious at a glance. Reach for it before believing an animation is finished
@@ -49,9 +53,9 @@ Exports operate at three distinct scopes — know which you want:
   `export_png` and `export_spritesheet`, one overlay at a time, and saves nothing:
 
   ```js
-  frogsprite.contact_sheet({ cols: 8, scale: 3, show: true });   // every frame, on screen, now
+  await frogsprite.contact_sheet({ cols: 8, scale: 3, show: true });   // every frame, on screen, now
   ```
-- `export_spritesheet({ animation?, cols?, scale = 8, effects?, transitions?, normals?, download?, show? })` → **one
+- `export_spritesheet({ animation?, cols?, scale = 8, effects?, transitions?, normals?, download?, show? })` → **async**, **one
   animation as a packed strip PNG plus its frame map** (the active animation, or `animation` by name — **not the set's sprites**; to export every sprite in a set, use `export_zip`) — the hand-off to a game engine, which wants
   one image with uniform cells rather than the ZIP's one file per sprite. Cells are the same size,
   in reading order, gapless, on a transparent background, so anything that asks only for a frame
@@ -75,9 +79,9 @@ Exports operate at three distinct scopes — know which you want:
   — the timing only survives in the JSON.
 
   ```js
-  frogsprite.export_spritesheet({ download: true });     // walk-sheet.png + walk-sheet.json
-  frogsprite.export_spritesheet({ cols: 4 });            // 4 across, folded into rows
-  frogsprite.export_spritesheet({ scale: 1 });           // one cell per grid pixel
+  await frogsprite.export_spritesheet({ download: true });     // walk-sheet.png + walk-sheet.json
+  await frogsprite.export_spritesheet({ cols: 4 });            // 4 across, folded into rows
+  await frogsprite.export_spritesheet({ scale: 1 });           // one cell per grid pixel
   ```
 
   An animation whose frames are **camera stops** over a map assembled from linked sections packs

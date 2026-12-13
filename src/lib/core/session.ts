@@ -29,7 +29,7 @@ export type SessionHost = {
 	decodeImage?: ImageDecoder;
 	/** File delivery hooks for `{ download: true }` / `{ show: true }`. */
 	download?: (data: string, filename: string) => void;
-	downloadBlob?: (blob: Blob, filename: string) => void;
+	downloadBlob?: (blob: Blob, filename: string) => void | Promise<void>;
 	downloadJSON?: (data: unknown, filename: string) => void;
 	show?: (url: string, title: string) => string;
 };

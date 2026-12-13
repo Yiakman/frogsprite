@@ -117,7 +117,10 @@ export function exportCommands(ctx: CommandContext) {
 				zoom
 			});
 			if (download)
-				deliverBlob(new Blob([html], { type: 'text/html' }), `${ex.safeFile(name)}-lit.html`);
+				await deliverBlob(
+					new Blob([html], { type: 'text/html' }),
+					`${ex.safeFile(name)}-lit.html`
+				);
 			return { name, frames: frames.length, html };
 		}),
 
@@ -303,7 +306,7 @@ export function exportCommands(ctx: CommandContext) {
 				transitions,
 				animations
 			});
-			if (download) deliverBlob(blob, filename);
+			if (download) await deliverBlob(blob, filename);
 			const out: Record<string, unknown> = {
 				filename,
 				bytes: blob.size,
