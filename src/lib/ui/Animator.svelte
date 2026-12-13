@@ -36,9 +36,9 @@
 	};
 
 	/** Run one frogsprite command, showing its error in the dialog instead of the console. */
-	const run = (fn: () => void) => {
+	const run = async (fn: () => unknown) => {
 		try {
-			fn();
+			await fn();
 		} catch (e) {
 			notify((e as Error).message);
 		}

@@ -276,7 +276,8 @@ export function stored(): boolean {
  */
 export async function examples(): Promise<Package[]> {
 	try {
-		const res = await fetch(`${import.meta.env.BASE_URL}examples.json`);
+		const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+		const res = await fetch(`${base}examples.json`);
 		return res.ok ? parse(await res.text()) : [];
 	} catch {
 		return [];

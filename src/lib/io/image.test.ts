@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nearestIndex, PALETTE } from '../core/palette.ts';
-import { adjust, contentBounds, cropRect, knockout, layout, normalise, sampleInto } from './image.ts';
+import { nearestIndex, PALETTE, toIndex } from '../core/palette.ts';
+import { toPNG, toPNGBytes } from './export.ts';
+import { adjust, contentBounds, cropRect, imageToPixels, knockout, layout, normalise, sampleInto } from './image.ts';
 
 /** Build RGBA data from rows of [r,g,b,a] tuples. */
 const rgba = (rows: number[][][]) =>
@@ -183,4 +184,23 @@ test('transparent knocks a background colour out before the averaging, fringe an
 	assert.deepEqual(normalise({ transparent: '#fff' }).transparent, [255, 255, 255]);
 	assert.equal(normalise({}).transparent, null);
 	assert.throws(() => normalise({ transparent: 'white' }), /bad transparent colour/);
+});
+
+test('imageToPixels decodes PNG bytes, Blobs, and data URLs headlessly without a canvas', async () => {
+	const red = toIndex('#ff0000');
+	const blue = toIndex('#0000ff');
+	const src = Uint8Array.of(red, 0, 0, blue);
+
+	const bytes = await toPNGBytes(src, 2, 1);
+	const fromBytes = await imageToPixels(bytes, 2, { pixel: true });
+	assert.deepEqual(fromBytes, [red, 0, 0, blue]);
+
+	const fromBlob = await imageToPixels(new Blob([bytes as BlobPart], { type: 'image/png' }), 2, { pixel: true });
+	assert.deepEqual(fromBlob, [red, 0, 0, blue]);
+
+	const url = await toPNG(src, 2, 2);
+	const fromUrl = await imageToPixels(url, 2, { pixel: true });
+	assert.deepEqual(fromUrl, [red, 0, 0, blue]);
+
+	await assert.rejects(() => imageToPixels('https://example.com/a.png', 8), /headless image import/);
 });

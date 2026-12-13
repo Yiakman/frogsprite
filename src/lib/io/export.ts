@@ -1,9 +1,13 @@
+// Pure, DOM-free sprite and animation exporters: SVG, animated SVG, PNG, APNG, spritesheets,
+// contact sheets, ICO, normal maps, lit preview HTML, and ZIP archives.
+// Browser-only helpers (canvas `paint`, `show`, `download*`) live in browser.ts.
 import { compose, progress, steps } from '../core/fx.ts';
 import type { Pixels } from '../core/grid.ts';
 import { flatten } from '../core/layers.ts';
 import { normalColors, remapLabels } from '../core/normals.ts';
 import { PALETTE, RGB, TRANSPARENT } from '../core/palette.ts';
-import { encodeAPNG, upscaleIndices, type APNGFrame } from './apng.ts';
+import { encodeAPNG, type APNGFrame } from './apng.ts';
+import { encodePNG, encodeRGBAPNG, rgbTable, scaleIndices, upscaleIndices } from './png.ts';
 import { setPayload } from './storage.ts';
 import { zip, type ZipEntry } from './zip.ts';
 import type { Frame, Sprite, SpriteSet } from '../core/types.ts';
@@ -13,6 +17,9 @@ import type { Frame, Sprite, SpriteSet } from '../core/types.ts';
  * `transitions` off is also the escape hatch when the sub-step groups make an SVG too big.
  */
 export type BakeOptions = { effects?: boolean; transitions?: boolean };
+
+const asUint8 = (pixels: Pixels): Uint8Array =>
+	pixels instanceof Uint8Array ? pixels : Uint8Array.from(pixels);
 
 /** SVG with horizontal runs merged into single rects. */
 export function toSVG(pixels: Pixels, grid: number, scale = 1): string {
@@ -86,89 +93,121 @@ ${groups.join('\n')}
 </svg>`;
 }
 
-/**
- * Draw a sprite onto a `size`×`size` context, transparent where the sprite is. `flat` overrides
- * every colour, which is the silhouette view. The editor's canvas renders through this too, so
- * what you see on screen and what you export come out of the same loop.
- *
- * `colors` swaps the index→colour table. It exists for normal maps, whose stored pixels are
- * direction *labels* rather than colours: the cube has no `0x80` channel level, so the canonical
- * flat normal `#8080ff` is not a palette entry and could not otherwise be written at all. Every
- * other caller wants the palette and gets it by default.
- */
-export function paint(
-	ctx: CanvasRenderingContext2D,
-	pixels: Pixels,
-	grid: number,
-	size: number,
-	flat?: string,
-	colors: readonly string[] = PALETTE
-): void {
-	ctx.clearRect(0, 0, size, size);
-	ctx.imageSmoothingEnabled = false;
-	const s = size / grid;
-	for (let y = 0; y < grid; y++) {
-		for (let x = 0; x < grid; x++) {
-			const p = pixels[y * grid + x];
-			if (p === TRANSPARENT) continue;
-			ctx.fillStyle = flat ?? colors[p];
-			ctx.fillRect(x * s, y * s, s, s);
+/** 3×5 bitmap font for digits 0–9, packed as five 3-bit rows — keeps contact-sheet labels DOM-free. */
+const DIGITS = [
+	[0b111, 0b101, 0b101, 0b101, 0b111], // 0
+	[0b010, 0b110, 0b010, 0b010, 0b111], // 1
+	[0b111, 0b001, 0b111, 0b100, 0b111], // 2
+	[0b111, 0b001, 0b111, 0b001, 0b111], // 3
+	[0b101, 0b101, 0b111, 0b001, 0b001], // 4
+	[0b111, 0b100, 0b111, 0b001, 0b111], // 5
+	[0b111, 0b100, 0b111, 0b101, 0b111], // 6
+	[0b111, 0b001, 0b010, 0b010, 0b010], // 7
+	[0b111, 0b101, 0b111, 0b101, 0b111], // 8
+	[0b111, 0b101, 0b111, 0b001, 0b111]  // 9
+];
+
+function drawDigits(
+	rgba: Uint8Array,
+	width: number,
+	height: number,
+	text: string,
+	ox: number,
+	oy: number,
+	r: number,
+	g: number,
+	b: number
+) {
+	let cursor = ox;
+	for (const ch of text) {
+		const glyph = DIGITS[ch.charCodeAt(0) - 48];
+		if (glyph) {
+			for (let row = 0; row < 5; row++) {
+				const py = oy + row;
+				if (py < 0 || py >= height) continue;
+				const bits = glyph[row];
+				for (let col = 0; col < 3; col++) {
+					if (!(bits & (1 << (2 - col)))) continue;
+					const px = cursor + col;
+					if (px < 0 || px >= width) continue;
+					const o = (py * width + px) * 4;
+					rgba[o] = r;
+					rgba[o + 1] = g;
+					rgba[o + 2] = b;
+					rgba[o + 3] = 255;
+				}
+			}
 		}
+		cursor += 4;
 	}
 }
 
-function draw(
-	pixels: Pixels,
-	grid: number,
-	size: number,
-	colors: readonly string[] = PALETTE
-): HTMLCanvasElement {
-	const c = document.createElement('canvas');
-	c.width = c.height = size;
-	paint(c.getContext('2d')!, pixels, grid, size, undefined, colors);
-	return c;
-}
-
 /**
- * Every frame of an animation as one PNG, laid out in a grid and numbered — the whole loop in a
- * single look.
- *
- * Playback shows one frame at a time and a screenshot catches whichever was up, so a fault in
- * frame 9 is invisible until it goes past. Eight of sixteen frames once rendered a cyclist with no
- * legs and that survived a screenshot review; on a sheet it would have been obvious at a glance.
+ * Raw PNG bytes of every frame of an animation, laid out in a numbered grid — the whole loop in a
+ * single look, built purely in memory with no `<canvas>`.
  */
-export function toContactSheet(
+export async function toContactSheetBytes(
 	sprites: Sprite[],
 	frames: Frame[],
 	grid: number,
-	{ cols = 4, scale = 2, gap = 4, effects = true, transitions = true }: BakeOptions & { cols?: number; scale?: number; gap?: number } = {}
-): string {
+	{
+		cols = 4,
+		scale = 2,
+		gap = 4,
+		effects = true,
+		transitions = true
+	}: BakeOptions & { cols?: number; scale?: number; gap?: number } = {}
+): Promise<Uint8Array> {
 	const n = frames.length;
+	if (!n) throw new Error('no frames');
 	const c = Math.max(1, Math.min(Math.trunc(cols), n));
 	const rows = Math.ceil(n / c);
-	const cell = grid * scale;
+	const cell = Math.max(1, Math.round(grid * scale));
 	const label = 10; // a strip under each frame, so a fault can be named by number
-	const canvas = document.createElement('canvas');
-	canvas.width = c * cell + (c + 1) * gap;
-	canvas.height = rows * (cell + label) + (rows + 1) * gap;
-	const ctx = canvas.getContext('2d')!;
-	ctx.fillStyle = '#1a1a1a';
-	ctx.fillRect(0, 0, canvas.width, canvas.height);
-	// one scratch canvas reused per frame rather than one per frame allocated
-	const tile = document.createElement('canvas');
-	tile.width = tile.height = cell;
-	const tctx = tile.getContext('2d')!;
-	for (let i = 0; i < n; i++) {
-		const x = gap + (i % c) * (cell + gap);
-		const y = gap + Math.floor(i / c) * (cell + label + gap);
-		// the last sub-step, so a frame with a transition shows finished rather than caught halfway
-		paint(tctx, compose(frames, i, sprites, grid, 1, { effects, transitions }), grid, cell);
-		ctx.drawImage(tile, x, y);
-		ctx.fillStyle = '#888';
-		ctx.font = '9px monospace';
-		ctx.fillText(`${i + 1}`, x, y + cell + label - 2);
+	const width = c * cell + (c + 1) * gap;
+	const height = rows * (cell + label) + (rows + 1) * gap;
+	const rgba = new Uint8Array(width * height * 4);
+	// fill backdrop #1a1a1a
+	for (let i = 0; i < rgba.length; i += 4) {
+		rgba[i] = 0x1a;
+		rgba[i + 1] = 0x1a;
+		rgba[i + 2] = 0x1a;
+		rgba[i + 3] = 255;
 	}
-	return canvas.toDataURL('image/png');
+	for (let i = 0; i < n; i++) {
+		const ox = gap + (i % c) * (cell + gap);
+		const oy = gap + Math.floor(i / c) * (cell + label + gap);
+		// the last sub-step, so a frame with a transition shows finished rather than caught halfway
+		const composed = compose(frames, i, sprites, grid, 1, { effects, transitions });
+		const scaled = scaleIndices(composed, grid, grid, cell, cell);
+		for (let y = 0; y < cell; y++) {
+			for (let x = 0; x < cell; x++) {
+				const p = scaled[y * cell + x];
+				if (p === TRANSPARENT) continue;
+				const [r, g, b] = RGB[p];
+				const o = ((oy + y) * width + (ox + x)) * 4;
+				rgba[o] = r;
+				rgba[o + 1] = g;
+				rgba[o + 2] = b;
+				rgba[o + 3] = 255;
+			}
+		}
+		drawDigits(rgba, width, height, `${i + 1}`, ox, oy + cell + 3, 0x88, 0x88, 0x88);
+	}
+	return encodeRGBAPNG(rgba, width, height);
+}
+
+/**
+ * Every frame of an animation as one PNG data URL, laid out in a grid and numbered — the whole
+ * loop in a single look.
+ */
+export async function toContactSheet(
+	sprites: Sprite[],
+	frames: Frame[],
+	grid: number,
+	opts: BakeOptions & { cols?: number; scale?: number; gap?: number } = {}
+): Promise<string> {
+	return toDataURL(await toContactSheetBytes(sprites, frames, grid, opts), 'image/png');
 }
 
 /**
@@ -190,7 +229,8 @@ export function sheetLayout(
 	{ cols, scale = 1 }: { cols?: number; scale?: number } = {}
 ) {
 	if (n < 1) throw new Error('no frames');
-	const cell = grid * scale;
+	// Round cell size once here so cell, width, height, and at(i) all agree on fractional scales.
+	const cell = Math.max(1, Math.round(grid * scale));
 	const fits = Math.max(1, Math.floor(MAX_CANVAS / cell));
 	const c = Math.max(1, Math.min(Math.trunc(cols ?? Math.min(n, fits)), n));
 	const rows = Math.ceil(n / c);
@@ -210,14 +250,20 @@ export function sheetLayout(
 	};
 }
 
+export type SpritesheetOptions = BakeOptions & {
+	cols?: number;
+	scale?: number;
+	image?: string;
+	normalImage?: string;
+	colors?: readonly string[];
+	normals?: boolean;
+};
+
 /**
- * One animation as a packed strip — every frame the same size, in reading order, on a transparent
- * background. This is the hand-off to a game engine: individual PNGs make someone pack them first.
- *
- * The frame map comes with it because the strip alone loses the names and the per-frame timing,
- * which is most of what the animation was.
+ * Raw PNG bytes + frame map for one animation packed as a uniform, gapless strip on a transparent
+ * background — encoded directly as an indexed PNG with no `<canvas>`.
  */
-export function toSpritesheet(
+export async function toSpritesheetBytes(
 	sprites: Sprite[],
 	frames: Frame[],
 	grid: number,
@@ -230,36 +276,25 @@ export function toSpritesheet(
 		normalImage,
 		colors = PALETTE,
 		normals = false
-	}: BakeOptions & {
-		cols?: number;
-		scale?: number;
-		image?: string;
-		normalImage?: string;
-		colors?: readonly string[];
-		normals?: boolean;
-	} = {}
+	}: SpritesheetOptions = {}
 ) {
 	const l = sheetLayout(frames.length, grid, { cols, scale });
-	const canvas = document.createElement('canvas');
-	canvas.width = l.width;
-	canvas.height = l.height;
-	const ctx = canvas.getContext('2d')!;
-	// one scratch canvas reused per frame rather than one per frame allocated
-	const tile = document.createElement('canvas');
-	tile.width = tile.height = l.cell;
-	const tctx = tile.getContext('2d')!;
+	const sheet = new Uint8Array(l.width * l.height);
 	const map = frames.map((f, i) => {
 		const { x, y } = l.at(i);
-		// the last sub-step, so a frame with a transition lands finished rather than caught halfway
-		// the remap has to happen per frame, between composing and painting: a flip moved the pixels,
+		// the last sub-step, so a frame with a transition lands finished rather than caught halfway;
+		// the remap has to happen per frame, between composing and packing: a flip moved the pixels,
 		// and only now can the directions they hold be turned to match
 		const composed = compose(frames, i, sprites, grid, 1, { effects, transitions });
-		paint(tctx, normals ? bakeNormals(composed, f.fx) : composed, grid, l.cell, undefined, colors);
-		ctx.drawImage(tile, x, y);
+		const src = normals ? bakeNormals(composed, f.fx) : composed;
+		const scaled = scaleIndices(src, grid, grid, l.cell, l.cell);
+		for (let row = 0; row < l.cell; row++)
+			sheet.set(scaled.subarray(row * l.cell, (row + 1) * l.cell), (y + row) * l.width + x);
 		return { index: i, sprite: f.sprite, x, y, w: l.cell, h: l.cell, ms: f.ms };
 	});
+	const png = await encodePNG(sheet, l.width, l.height, rgbTable(colors), TRANSPARENT);
 	return {
-		url: canvas.toDataURL('image/png'),
+		png,
 		meta: {
 			image,
 			// named only when a normal sheet is actually written beside this one, so its absence is
@@ -278,6 +313,19 @@ export function toSpritesheet(
 			frames: map
 		}
 	};
+}
+
+/**
+ * One animation as a packed strip data URL + frame map — the hand-off to a game engine.
+ */
+export async function toSpritesheet(
+	sprites: Sprite[],
+	frames: Frame[],
+	grid: number,
+	opts: SpritesheetOptions = {}
+) {
+	const { png, meta } = await toSpritesheetBytes(sprites, frames, grid, opts);
+	return { url: toDataURL(png, 'image/png'), meta };
 }
 
 /** The `.n` sibling convention: a sprite's normal map is a sprite of the same name plus `.n`. */
@@ -338,47 +386,50 @@ export function bakeNormals(pixels: Uint8Array, fx: Frame['fx']): Uint8Array {
 	return out;
 }
 
-/** A normal map as a PNG: labels translated to true normal RGB, which is the only place that happens. */
-export function toNormalPNG(pixels: Pixels, grid: number, scale = 1, flipY = false): string {
-	if (!Number.isInteger(scale) || scale < 1)
-		throw new Error(`normal map scale must be a whole number, got ${scale} — ` +
-			'a fractional one antialiases, inventing colours between two directions');
-	return toPNG(pixels, grid, scale, normalColors(flipY));
-}
-
-export function toPNG(
+/** A normal map as a PNG data URL: labels translated to true normal RGB, which is the only place that happens. */
+export async function toNormalPNG(
 	pixels: Pixels,
 	grid: number,
 	scale = 1,
-	colors: readonly string[] = PALETTE
-): string {
-	return draw(pixels, grid, grid * scale, colors).toDataURL('image/png');
+	flipY = false
+): Promise<string> {
+	if (!Number.isInteger(scale) || scale < 1)
+		throw new Error(
+			`normal map scale must be a whole number, got ${scale} — ` +
+				'a fractional one antialiases, inventing colours between two directions'
+		);
+	return toPNG(pixels, grid, scale, normalColors(flipY));
 }
 
-/** Raw PNG bytes, for packing into an archive rather than handing to an <img>. */
-export function toPNGBytes(
+/** Raw indexed PNG bytes, canvas-free. */
+export async function toPNGBytes(
 	pixels: Pixels,
 	grid: number,
 	scale = 1,
 	colors: readonly string[] = PALETTE
 ): Promise<Uint8Array> {
-	return pngBytes(draw(pixels, grid, grid * scale, colors));
+	const size = Math.max(1, Math.round(grid * scale));
+	const scaled = scaleIndices(asUint8(pixels), grid, grid, size, size);
+	return encodePNG(scaled, size, size, rgbTable(colors), TRANSPARENT);
 }
 
-const pngBytes = (canvas: HTMLCanvasElement): Promise<Uint8Array> =>
-	new Promise((resolve, reject) =>
-		canvas.toBlob(
-			(b) =>
-				b
-					? b.arrayBuffer().then((a) => resolve(new Uint8Array(a)))
-					: reject(new Error('toBlob failed')),
-			'image/png'
-		)
-	);
+/** Indexed PNG data URL, canvas-free. */
+export async function toPNG(
+	pixels: Pixels,
+	grid: number,
+	scale = 1,
+	colors: readonly string[] = PALETTE
+): Promise<string> {
+	return toDataURL(await toPNGBytes(pixels, grid, scale, colors), 'image/png');
+}
 
-/** ICO containing PNG-compressed images (supported since Vista). */
+/** ICO containing PNG-compressed images (supported since Vista), canvas-free. */
 export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]): Promise<string> {
-	const images = await Promise.all(sizes.map((s) => pngBytes(draw(pixels, grid, s))));
+	const src = asUint8(pixels);
+	const table = rgbTable();
+	const images = await Promise.all(
+		sizes.map((s) => encodePNG(scaleIndices(src, grid, grid, s, s), s, s, table, TRANSPARENT))
+	);
 	const headerSize = 6 + 16 * images.length;
 	const total = headerSize + images.reduce((a, i) => a + i.length, 0);
 	const buf = new Uint8Array(total);
@@ -401,13 +452,8 @@ export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]):
 		buf.set(img, offset);
 		offset += img.length;
 	});
-	let bin = '';
-	for (const b of buf) bin += String.fromCharCode(b);
-	return 'data:image/x-icon;base64,' + btoa(bin);
+	return toDataURL(buf, 'image/x-icon');
 }
-
-const dataURLBytes = (url: string) =>
-	Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 
 export const safeFile = (s: string) => s.replace(/[^\w.-]+/g, '_') || 'unnamed';
 
@@ -475,14 +521,14 @@ export async function setArchive(
 			set.sprites.some((s) => s.name === normalNameOf(f.sprite))
 		);
 		// the packed strip an engine loads, and the map that carries the names and timing with it
-		const sheet = toSpritesheet(set.sprites, anim.frames, set.grid, {
+		const sheet = await toSpritesheetBytes(set.sprites, anim.frames, set.grid, {
 			scale,
 			effects,
 			transitions,
 			image: `${file}.png`,
 			...(lightable ? { normalImage: `${file}_n.png` } : {})
 		});
-		entries.push({ name: `sheet/${file}.png`, data: dataURLBytes(sheet.url) });
+		entries.push({ name: `sheet/${file}.png`, data: sheet.png });
 		entries.push({
 			name: `sheet/${file}.json`,
 			data: text.encode(JSON.stringify(sheet.meta, null, 2))
@@ -490,16 +536,21 @@ export async function setArchive(
 		// same cols and scale, so `sheetLayout` puts frame i in the same cell in both — which is why
 		// one meta can describe the pair and every frame rect serves both files
 		if (lightable) {
-			const lit = toSpritesheet(set.sprites, normalFrames(set.sprites, anim.frames), set.grid, {
-				cols: sheet.meta.cols,
-				scale,
-				effects,
-				transitions: false,
-				colors: normalRGB,
-				normals: true,
-				image: `${file}_n.png`
-			});
-			entries.push({ name: `sheet/${file}_n.png`, data: dataURLBytes(lit.url) });
+			const lit = await toSpritesheetBytes(
+				set.sprites,
+				normalFrames(set.sprites, anim.frames),
+				set.grid,
+				{
+					cols: sheet.meta.cols,
+					scale,
+					effects,
+					transitions: false,
+					colors: normalRGB,
+					normals: true,
+					image: `${file}_n.png`
+				}
+			);
+			entries.push({ name: `sheet/${file}_n.png`, data: lit.png });
 		}
 	}
 
@@ -513,24 +564,6 @@ export async function setArchive(
 /**
  * A self-contained page that lights a sprite — or a whole animation — with its normal map, cursor as
  * the light.
- *
- * This exists because a normal map PNG is unreadable: it is purple noise, and "it exported" and "it
- * is correct" look identical. Drag the light and the shading has to swing with it; that is the only
- * cheap proof the directions came out the right way round.
- *
- * A still sprite is passed as a one-frame animation rather than handled separately — the playing
- * case has to exist anyway, and a frame count of 1 is already the still.
- *
- * The two save links make the page a delivery vehicle as well as a verifier: it is one self-contained
- * file that both proves the map is right and carries the assets out of it. They hand back what is
- * embedded — one pixel per pixel, which is the resolution an engine wants and *not* the `scale`
- * `export_zip` bakes at, so the labels say the size rather than leaving it to be discovered.
- *
- * ponytail: both sheets go in at one pixel per pixel and CSS magnifies. Lighting a magnified sheet
- * would be a million dot products per mousemove for a picture with a few hundred distinct pixels in
- * it, and the data URIs would be ~64x larger for no more information. The links get their `href`
- * from the loaded images rather than a second copy of the data URI, which would inflate the file by
- * half again for nothing.
  */
 export function toLitHTML(
 	albedo: string,
@@ -550,8 +583,6 @@ export function toLitHTML(
 	}
 ): string {
 	if (!frames.length) throw new Error('a lit preview needs at least one frame');
-	// more than one frame means the embedded images are packed strips, and saying so in the filename
-	// is the difference between a usable download and one the recipient has to guess at
 	const sheet = frames.length > 1;
 	const stem = sheet ? `${file}-sheet` : file;
 	const dims = sheet ? `${cell * frames.length}x${cell}, ${frames.length} frames` : `${cell}x${cell}`;
@@ -628,66 +659,8 @@ A.src=${JSON.stringify(albedo)}; N.src=${JSON.stringify(normal)};
 </script>`;
 }
 
-/** One overlay at a time: a second `show` replaces the first rather than stacking on it. */
-const PEEK = 'frogsprite-peek';
-let activeClose: (() => void) | undefined;
-
-/**
- * Put a rendered image on screen, over the app, until it is dismissed — the counterpart to
- * `download` for when you only wanted to *look*.
- *
- * A contact sheet is the one render that answers "does this animation read", and until this existed
- * the only two ways to see one were to save it to disk or to build a viewer by hand, neither of
- * which is a thing you do mid-session. `image-rendering: pixelated` is not decoration: a sheet
- * scaled to fit with smoothing on is a blur, which is the one thing it must not be.
- *
- * ponytail: plain DOM rather than a component. It owns no state, is not saved, and is gone on the
- * next click — a Svelte overlay would be a store, a component and a mount for something that is one
- * function. The caption is `textContent`, since a set name is user input.
- */
-export function show(url: string, title: string) {
-	activeClose?.();
-	const box = document.createElement('div');
-	box.id = PEEK;
-	box.style.cssText =
-		'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;gap:10px;' +
-		'align-items:center;justify-content:center;background:#0b0b0edd;cursor:zoom-out';
-	const img = new Image();
-	img.src = url;
-	img.style.cssText = 'max-width:94vw;max-height:88vh;image-rendering:pixelated';
-	const caption = document.createElement('p');
-	caption.textContent = `${title} — click, or press Esc, to close`;
-	caption.style.cssText = 'margin:0;font:12px ui-monospace,SFMono-Regular,monospace;color:#c9c9d2';
-	box.append(img, caption);
-	const close = () => {
-		box.remove();
-		window.removeEventListener('keydown', onKey, true);
-		if (activeClose === close) activeClose = undefined;
-	};
-	const onKey = (e: KeyboardEvent) => {
-		// Esc closes the peek — stop it reaching the app's "leave held frame" handler underneath
-		if (e.key === 'Escape') {
-			e.preventDefault();
-			e.stopPropagation();
-			close();
-		}
-	};
-	activeClose = close;
-	box.addEventListener('click', close);
-	window.addEventListener('keydown', onKey, true);
-	document.body.append(box);
-	return title;
-}
-
 /**
  * One animation as an **animated PNG** — the compact counterpart to `toAnimatedSVG`.
- *
- * The SVG holds every frame at once as vector rects and toggles them with CSS, so its size follows
- * the *painted rect count*: fine for a 16px sprite, and a megabyte for a full scene. This is the same
- * animation as indexed bitmaps, which is what these pixels already are.
- *
- * Transitions expand into sub-frames exactly as they do in the SVG, so the two exports play the same
- * thing rather than one of them quietly dropping a scan.
  */
 export async function toAPNG(
 	sprites: Sprite[],
@@ -706,42 +679,22 @@ export async function toAPNG(
 		const n = transitions ? steps(f, grid) : 1;
 		for (let p = 0; p < n; p++)
 			out.push({
-				indices: upscaleIndices(compose(frames, i, sprites, grid, progress(p, n), { effects, transitions }), grid, grid, step),
+				indices: upscaleIndices(
+					compose(frames, i, sprites, grid, progress(p, n), { effects, transitions }),
+					grid,
+					grid,
+					step
+				),
 				ms: f.ms / n
 			});
 	});
 	const size = grid * step;
-	const table = new Uint8Array(768);
-	RGB.forEach(([r, g, b], i) => table.set([r, g, b], i * 3));
-	return { png: await encodeAPNG(out, size, size, table, TRANSPARENT), frames: out.length, size };
+	return { png: await encodeAPNG(out, size, size, rgbTable(), TRANSPARENT), frames: out.length, size };
 }
 
-/** Bytes as a `data:` URL, the same way the ICO is assembled — every export hands back one of these. */
+/** Bytes as a `data:` URL — works identically in browsers and Node. */
 export function toDataURL(data: Uint8Array, mime: string) {
 	let bin = '';
 	for (const b of data) bin += String.fromCharCode(b);
 	return `data:${mime};base64,` + btoa(bin);
-}
-
-export function downloadBlob(blob: Blob, filename: string) {
-	const href = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = href;
-	a.download = filename;
-	a.click();
-	// give the click a tick to start before the URL is invalidated
-	setTimeout(() => URL.revokeObjectURL(href), 10_000);
-}
-
-export const downloadJSON = (data: unknown, filename: string) =>
-	downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), filename);
-
-export function download(data: string, filename: string) {
-	const href = data.startsWith('data:')
-		? data
-		: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data);
-	const a = document.createElement('a');
-	a.href = href;
-	a.download = filename;
-	a.click();
 }

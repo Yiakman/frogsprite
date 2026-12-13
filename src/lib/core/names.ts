@@ -1,9 +1,4 @@
-// Naming a new thing, as pure decisions.
-//
-// Here rather than in commands.ts for the reason selection.ts gives about its own two: node cannot
-// load commands.ts to test anything (it reaches store.svelte.ts, and `$state` needs the Svelte
-// compiler), so a decision that lives there has no automated cover at all. Both of these are used
-// by a dozen commands, and every package, set, sprite, layer and animation is named through them.
+// Pure naming helpers shared across packages, sets, sprites, layers, and animations.
 
 /** Refuse a name that is empty, not a string, or already in `list`. `what` names the kind, for the error. */
 export function taken(list: { name: string }[], name: string, what: string): void {

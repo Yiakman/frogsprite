@@ -1,9 +1,4 @@
-// Which set and which animation a command lands on, as pure decisions.
-//
-// commands.ts keeps the validation and the store writes; the *policy* lives here because both of
-// the bugs this file exists to prevent shipped inside commands.ts, and node cannot load that file
-// to test it — it reaches store.svelte.ts, and `$state` needs the Svelte compiler. Pulling the two
-// decisions out is the cheapest way to put them under `npm test`.
+// Pure selection-targeting policies shared by the command engine and the UI store.
 
 export type Selection = { pkg: string; set: string; sprite: string; anim: string; layer: string };
 

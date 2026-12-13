@@ -23,7 +23,20 @@ await frogsprite.export_zip({ download: true });
 Run directly without installing:
 
 ```bash
-npx -y frogsprite
+npx -y frogsprite                         # launch the browser editor
+npx -y frogsprite run build.mjs --out out # run a script headlessly in Node, writing exports to disk
+```
+
+Or import the headless engine directly in Node:
+
+```js
+import { createFrogsprite } from 'frogsprite';
+const fs = createFrogsprite({ outDir: './out' });
+fs.new_package('critters');
+fs.new_set('frog', 16);
+fs.new_sprite('idle');
+fs.shapes.circle(8, 8, 5, '#22aa33');
+await fs.export_png({ scale: 4, download: true });   // writes ./out/idle.png
 ```
 
 Or run from source:
@@ -183,12 +196,14 @@ sharing between devices. That is the one feature that would genuinely require a 
 
 | path | |
 | --- | --- |
-| `src/lib/api/commands.ts` | the `window.frogsprite` API — the only surface agents touch |
-| `src/lib/state/store.svelte.ts` | reactive state (`$state` class), selection, playback |
-| `src/lib/core/` | the framework-free engine (no Svelte, no DOM): `palette`, `grid`, `shapes`, `fx`, `layers`, `selection`, `history`, `types` |
-| `src/lib/io/` | pixels in and out: `storage` (localStorage), `export`, `image`, `zip` |
+| `src/lib/api/` | modular, framework-free command engine (`engine`, `context`, `structure`, `painting`, `layers`, `animation`, `export`, `inspection`) plus the thin browser binding `commands.ts` |
+| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir })`) writing `{ download: true }` exports directly to disk |
+| `bin/frogsprite.js` | CLI: serves the web UI by default, or executes scripts headlessly via `frogsprite run <script> [--out <dir>]` |
+| `src/lib/state/store.svelte.ts` | thin Svelte 5 reactive adapter (`createSubscriber`) over `Session` |
+| `src/lib/core/` | the framework-free engine (no Svelte, no DOM): `session`, `palette`, `grid`, `shapes`, `fx`, `layers`, `selection`, `history`, `names`, `normals`, `types` |
+| `src/lib/io/` | pixels in and out: `png` (pure-JS codec), `apng`, `export`, `image`, `zip`, `hash`, `storage`, and DOM-only `browser.ts` |
 | `src/lib/ui/*.svelte` | UI: sidebar, canvas, palette, animation timeline |
-| `src/lib/**/*.test.ts` | `npm test` — self-checks for the DOM-free logic, one file per module, co-located |
+| `src/lib/**/*.test.ts` | `npm test` — `node --test` coverage across core, io, headless, and every command domain |
 | `public/examples.json` | the `frog16` / `frog32` sets seeded on a first visit |
 | `public/icon.svg` | the project icon — favicon, sidebar, README |
 

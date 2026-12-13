@@ -1,8 +1,9 @@
 # frogsprite — sprite editor for LLM agents
 
-A pixel-sprite editor whose entire feature set is reachable from JavaScript. Run `npm run dev`, open
-the page, and drive it from the browser console (or an agent's JS-execution tool) via the global
-`frogsprite` object.
+A pixel-sprite editor whose entire feature set is reachable from JavaScript — either in the browser
+(`npm run dev`, driven via `window.frogsprite`) or **headlessly in Node** (`npx frogsprite run
+script.mjs --out ./out` or `createFrogsprite({ outDir })` from `src/lib/headless.ts`), writing PNGs,
+spritesheets, APNGs, SVGs, and ZIPs directly to disk with no browser or base64 transfer.
 
 The page opens on example frogs. Call `new_package` then `new_set` before painting, or you will draw
 on them.
@@ -33,7 +34,7 @@ frogsprite.set_animation([
   { sprite: 'crouch', ms: 120 }
 ]);
 frogsprite.print_frame(0);                // check a clip — not print_sprite
-frogsprite.contact_sheet({ download: true });
+await frogsprite.contact_sheet({ download: true });
 await frogsprite.export_zip({ download: true });
 ```
 
@@ -160,8 +161,8 @@ moving torch instead of needing a frame drawn per lighting condition.
 
 ```js
 frogsprite.normals_from_sprite('*');                    // one `<name>.n` per sprite in the set
-frogsprite.export_lit({ animation: 'jump', download: true });
-frogsprite.export_zip();                                 // now carries png/<name>_n.png too
+await frogsprite.export_lit({ animation: 'jump', download: true });
+await frogsprite.export_zip();                          // now carries png/<name>_n.png too
 ```
 
 `normals_from_sprite` reads the silhouette and bevels it: flat across the interior, turning outward
@@ -672,21 +673,27 @@ frogsprite.export_animated_svg();
 
 | path | what |
 | --- | --- |
-| `src/lib/api/commands.ts` | the `frogsprite` API above — the only thing agents touch |
-| `src/lib/state/store.svelte.ts` | reactive state (`$state` class), selection, playback |
+| `src/lib/api/engine.ts` | framework-free `createEngine()` composing the modular domain commands (`structure`, `painting`, `layers`, `animation`, `export`, `inspection`, `context`) — tested directly under `node --test` |
+| `src/lib/api/commands.ts` | thin browser binding (`window.frogsprite` + drag/drop `importFiles`) |
+| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir })`, `createNodeHost`, PNG codecs) — writes `{ download: true }` exports straight to disk |
+| `bin/frogsprite.js` | CLI: launches the browser SPA by default, or runs headless scripts via `frogsprite run <script> [--out <dir>]` |
+| `src/lib/state/store.svelte.ts` | thin Svelte 5 reactive adapter (`createSubscriber`) over `Session` plus UI-only state |
 | `src/lib/core/` | the framework-free engine below — no Svelte, no DOM, so `npm test` runs all of it |
+| `src/lib/core/session.ts` | framework-free `Session` owning packages, selection, undo history, working palette, view state, and playback |
 | `src/lib/core/types.ts` | the domain model (`Frame`, `Sprite`, `Layer`, `SpriteSet`, `Package`, `Animation`) — here so the pure modules never import types from a `.svelte.ts` |
 | `src/lib/core/layers.ts` | a sprite's layer stack, and `flatten()` — the one rule for putting it back together |
 | `src/lib/core/grid.ts` | the valid grid sizes, and whole-buffer geometry (rotate, flip, shift, stamp, tile, upscale, applyFx) |
 | `src/lib/core/shapes.ts` | line, square, circle, ellipse, triangle, polygon — filled or outline, clipped to the grid |
 | `src/lib/core/fx.ts` | frame effects, trails and transitions: the one place a frame becomes the pixels you see |
-| `src/lib/core/selection.ts` | which set, animation and layer a command lands on — the pure decisions, so they are testable without a browser |
-| `src/lib/core/history.ts` | undo/redo stacks — whole-document snapshots, session-only |
-| `src/lib/core/palette.ts` | the 256-colour palette and colour resolution |
+| `src/lib/core/selection.ts` | which set, animation and layer a command lands on — pure selection policies shared by engine and UI |
+| `src/lib/core/history.ts` | instantiable undo/redo stacks (`createHistory`) — whole-document snapshots, session-only |
+| `src/lib/core/palette.ts` | the 256-colour palette and colour resolution (with per-session working palette support) |
+| `src/lib/io/png.ts` | pure-JS PNG encoder & decoder (`CompressionStream`/`DecompressionStream('deflate')`) shared across PNG, APNG, spritesheet, contact sheet, ICO, and headless image import |
 | `src/lib/io/storage.ts` | the only module that touches `localStorage`: format, validation, writes |
-| `src/lib/io/export.ts` | SVG / animated SVG / PNG / ICO encoders |
-| `src/lib/io/image.ts` | image import: trim, box-average, palette snap |
+| `src/lib/io/export.ts` | DOM-free SVG / animated SVG / PNG / APNG / spritesheet / contact sheet / ICO / ZIP encoders |
+| `src/lib/io/image.ts` | image import: trim, box-average, palette snap, pure-JS PNG decoding (browser decoder injected via `browser.ts`) |
+| `src/lib/io/browser.ts` | browser-only canvas `paint`, peek overlay `show`, file downloads, and `createImageBitmap` decoder |
 | `src/lib/io/zip.ts` | dependency-free ZIP writer and single-entry reader (`Compression`/`DecompressionStream`) |
 | `src/lib/io/hash.ts` | `sha256` of a data URL (decoded bytes), text or `Blob` — transfer verification |
 | `src/lib/ui/*.svelte` | UI: sidebar, canvas, palette, animation timeline |
-| `src/lib/**/*.test.ts` | `npm test` — self-check for the DOM-free logic, one file per module, co-located |
+| `src/lib/**/*.test.ts` | `npm test` — full `node --test` coverage across core, io, headless, and every command domain |

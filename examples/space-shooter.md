@@ -87,7 +87,7 @@ transitions and per-frame layer offsets are all invisible to it. Use:
 
 ```js
 fs.print_frame(2, { animation: 'tracer' });   // legend proves hue applied
-fs.contact_sheet({ animation: 'explode' });   // every frame at once
+await fs.contact_sheet({ animation: 'explode' });   // every frame at once
 fs.silhouette('#ffffff');                     // does the shape read?
 fs.raw(true);                                 // is that shape mine, or an effect?
 ```

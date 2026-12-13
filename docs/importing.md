@@ -110,7 +110,7 @@ contrast and saturation move 125 of the 255 palette entries onto a neighbour, an
 re-centres anything whose transparent margin was part of the composition.
 
 ```js
-const png = frogsprite.export_png({ scale: 1 });   // a data URL
+const png = await frogsprite.export_png({ scale: 1 });   // a data URL
 await frogsprite.import_image(png, { pixel: true, newSprite: 'small' });
 ```
 

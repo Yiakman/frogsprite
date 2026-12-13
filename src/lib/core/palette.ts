@@ -60,16 +60,18 @@ export function resolveSwatches(colors: readonly (string | number)[]): number[] 
 	});
 }
 
-/** Indices only, TRANSPARENT dropped (it is always reachable) and duplicates collapsed. */
-export function setSwatches(list: readonly number[] | null) {
-	if (list == null) {
-		swatches = null;
-		return null;
-	}
+/** Dedupe, drop TRANSPARENT (always reachable), and refuse an empty working palette. */
+export function normaliseSwatches(list: readonly number[] | null): number[] | null {
+	if (list == null) return null;
 	const seen = [...new Set(list)].filter((i) => i !== TRANSPARENT).sort((a, b) => a - b);
 	if (!seen.length) throw new Error('a working palette needs at least one opaque colour');
-	swatches = seen;
-	return seen.slice();
+	return seen;
+}
+
+/** Indices only, TRANSPARENT dropped (it is always reachable) and duplicates collapsed. */
+export function setSwatches(list: readonly number[] | null) {
+	swatches = normaliseSwatches(list);
+	return swatches ? swatches.slice() : null;
 }
 
 /** '#rgb' / '#rrggbb' to a raw RGB triple, unsnapped — null if it is not a colour. */
@@ -80,8 +82,15 @@ export function parseHex(s: string): [number, number, number] | null {
 	return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
-/** Resolve a colour argument to a palette index. Accepts an index, '#rrggbb', or 'transparent'. */
-export function toIndex(color: number | string | null | undefined): number {
+/**
+ * Resolve a colour argument to a palette index. Accepts an index, '#rrggbb', or 'transparent'.
+ * Pass `from` to constrain snapping to a specific working palette (or `null` for all 256); omit
+ * to use the module-level working set.
+ */
+export function toIndex(
+	color: number | string | null | undefined,
+	from?: readonly number[] | null
+): number {
 	if (color == null) return TRANSPARENT;
 	if (typeof color === 'number') {
 		if (!Number.isInteger(color) || color < 0 || color > 255)
@@ -92,7 +101,7 @@ export function toIndex(color: number | string | null | undefined): number {
 	if (s === 'transparent' || s === 'none') return TRANSPARENT;
 	const rgb = parseHex(s);
 	if (!rgb) throw new Error(`bad colour: ${color} (use 0-255, '#rrggbb' or 'transparent')`);
-	return nearestIndex(rgb[0], rgb[1], rgb[2]);
+	return nearestIndex(rgb[0], rgb[1], rgb[2], from);
 }
 
 // ---- colour effects --------------------------------------------------------
@@ -193,14 +202,19 @@ export function nearestIndex(
  * 6 levels per channel, so asking for 20 steps between two nearby colours cannot give you 20
  * distinct ones, and repeating an index is a truer answer than inventing a colour that is not there.
  */
-export function ramp(from: number, to: number, steps: number): number[] {
+export function ramp(
+	from: number,
+	to: number,
+	steps: number,
+	pool?: readonly number[] | null
+): number[] {
 	const n = Math.max(2, Math.trunc(steps));
 	const [ar, ag, ab] = RGB[from] ?? [0, 0, 0];
 	const [br, bg, bb] = RGB[to] ?? [0, 0, 0];
 	const out: number[] = [];
 	for (let i = 0; i < n; i++) {
 		const t = i / (n - 1);
-		out.push(nearestIndex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t));
+		out.push(nearestIndex(ar + (br - ar) * t, ag + (bg - ag) * t, ab + (bb - ab) * t, pool));
 	}
 	return out;
 }

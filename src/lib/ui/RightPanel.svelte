@@ -2,7 +2,7 @@
 	import Palette from './Palette.svelte';
 	import LayersPanel from './LayersPanel.svelte';
 	import FramePanel from './FramePanel.svelte';
-	import { activeSwatches, PALETTE } from '../core/palette';
+	import { PALETTE } from '../core/palette';
 	import { isLinked } from '../core/layers';
 	import { editor, pixelsOf } from '../state/store.svelte';
 
@@ -20,7 +20,7 @@
 		}
 	};
 
-	const working = $derived.by(() => (editor.swatchSet ? activeSwatches() : null));
+	const working = $derived(editor.swatchSet ? editor.swatches : null);
 
 	const used = $derived.by(() => {
 		const set = editor.set;
