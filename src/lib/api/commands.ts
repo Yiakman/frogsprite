@@ -1,5 +1,6 @@
 import { activeSwatches, ALL, PALETTE, ramp as rampOf, resolveSwatches, setSwatches, toIndex, TRANSPARENT } from '../core/palette.ts';
 import { PRESET_NAMES, PRESETS } from '../core/presets.ts';
+import * as browser from '../io/browser.ts';
 import * as ex from '../io/export.ts';
 import { compose, patchEffects, readArrangement, readFx, readTrail, readTransition, TRANSITIONS, type EffectPatch } from '../core/fx.ts';
 import * as history from '../core/history.ts';
@@ -459,7 +460,7 @@ const api = {
 		// CORS, a truncated data URL, a corrupt file — and a sprite created up front would outlive
 		// that rejection as an empty orphan, selected, holding an undo step nobody asked for.
 		if (newSprite) taken(set.sprites, newSprite, 'sprite');
-		const pixels = await imageToPixels(source, set.grid, rest);
+		const pixels = await imageToPixels(source, set.grid, rest, { decode: browser.decodeImageBrowser });
 		let name: string;
 		let dest: { name: string; pixels: Uint8Array };
 		if (newSprite) {
@@ -1477,7 +1478,7 @@ const api = {
 	 * Defaults to the OpenGL convention (green is up), which is what Godot and Unity URP 2D expect.
 	 * `flipY: true` gives the DirectX convention instead.
 	 */
-	export_normal_map: ro(function ({
+	export_normal_map: ro(async function ({
 		sprite,
 		scale = 8,
 		flipY = false,
@@ -1486,8 +1487,8 @@ const api = {
 		const name = target(sprite).sprite.name;
 		const base = name.endsWith('.n') ? name.slice(0, -2) : name;
 		const t = target(`${base}.n`);
-		const url = ex.toNormalPNG(seen(t), t.grid, scale, flipY);
-		if (download) ex.download(url, `${ex.safeFile(base)}_n.png`);
+		const url = await ex.toNormalPNG(seen(t), t.grid, scale, flipY);
+		if (download) browser.download(url, `${ex.safeFile(base)}_n.png`);
 		return url;
 	}),
 
@@ -1497,7 +1498,7 @@ const api = {
 	 * A normal map PNG tells a human nothing — "it exported" and "it is correct" look the same. Drag
 	 * the light here and the shading swings with it, or it does not and the map is wrong.
 	 */
-	export_lit: ro(function ({
+	export_lit: ro(async function ({
 		animation,
 		sprite,
 		zoom = 12,
@@ -1510,8 +1511,8 @@ const api = {
 				? [{ sprite: (() => { const n = target(sprite).sprite.name; return n.endsWith('.n') ? n.slice(0, -2) : n; })(), ms: 1 }]
 				: animOf(animation).frames;
 		if (!frames.length) throw new Error('that animation has no frames');
-		const art = ex.toSpritesheet(set.sprites, frames, set.grid, { scale: 1, image: 'a.png' });
-		const map = ex.toSpritesheet(set.sprites, ex.normalFrames(set.sprites, frames), set.grid, {
+		const art = await ex.toSpritesheet(set.sprites, frames, set.grid, { scale: 1, image: 'a.png' });
+		const map = await ex.toSpritesheet(set.sprites, ex.normalFrames(set.sprites, frames), set.grid, {
 			cols: art.meta.cols,
 			scale: 1,
 			transitions: false,
@@ -1528,49 +1529,49 @@ const api = {
 			zoom
 		});
 		if (download)
-			ex.downloadBlob(new Blob([html], { type: 'text/html' }), `${ex.safeFile(name)}-lit.html`);
+			browser.downloadBlob(new Blob([html], { type: 'text/html' }), `${ex.safeFile(name)}-lit.html`);
 		return { name, frames: frames.length, html };
 	}),
 
 	export_svg: ro(function ({ sprite, scale = 1, download = false } = {} as any) {
 		const t = target(sprite);
 		const svg = ex.toSVG(seen(t), t.grid, scale); // display, not edit: the whole stack
-		if (download) ex.download(svg, `${t.sprite.name}.svg`);
+		if (download) browser.download(svg, `${t.sprite.name}.svg`);
 		return svg;
 	}),
 
-	export_png: ro(function ({ sprite, scale = 8, download = false, show = false } = {} as any) {
+	export_png: ro(async function ({ sprite, scale = 8, download = false, show = false } = {} as any) {
 		const t = target(sprite);
-		const url = ex.toPNG(seen(t), t.grid, scale); // display, not edit: the whole stack
-		if (download) ex.download(url, `${t.sprite.name}.png`);
-		if (show) ex.show(url, t.sprite.name);
+		const url = await ex.toPNG(seen(t), t.grid, scale); // display, not edit: the whole stack
+		if (download) browser.download(url, `${t.sprite.name}.png`);
+		if (show) browser.show(url, t.sprite.name);
 		return url;
 	}),
 
 	/**
 	 * Every frame of an animation as one numbered PNG grid — the whole loop in a single look.
 	 *
-	 *   contact_sheet({ download: true })        // save it
-	 *   contact_sheet({ cols: 8, scale: 1 })     // a wider, smaller sheet
+	 *   await contact_sheet({ download: true })        // save it
+	 *   await contact_sheet({ cols: 8, scale: 1 })     // a wider, smaller sheet
 	 *
 	 * Playback shows one frame at a time and a screenshot catches whichever was up, so a fault in
 	 * frame 9 stays invisible until it goes past. On a sheet it is obvious at a glance.
 	 */
-	contact_sheet: ro(function ({ animation, cols = 4, scale = 2, gap = 4, effects = true, transitions = true, download = false, show = false }: { animation?: string; cols?: number; scale?: number; gap?: number; effects?: boolean; transitions?: boolean; download?: boolean; show?: boolean } = {}) {
+	contact_sheet: ro(async function ({ animation, cols = 4, scale = 2, gap = 4, effects = true, transitions = true, download = false, show = false }: { animation?: string; cols?: number; scale?: number; gap?: number; effects?: boolean; transitions?: boolean; download?: boolean; show?: boolean } = {}) {
 		const set = editor.requireSet();
 		const anim = animOf(animation);
 		if (!anim.frames.length) throw new Error(`animation "${anim.name}" has no frames`);
-		const url = ex.toContactSheet(set.sprites, anim.frames, set.grid, { cols, scale, gap, effects, transitions });
-		if (download) ex.download(url, `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}-sheet.png`);
-		if (show) ex.show(url, `${anim.name} — ${anim.frames.length} frames`);
+		const url = await ex.toContactSheet(set.sprites, anim.frames, set.grid, { cols, scale, gap, effects, transitions });
+		if (download) browser.download(url, `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}-sheet.png`);
+		if (show) browser.show(url, `${anim.name} — ${anim.frames.length} frames`);
 		return { animation: anim.name, frames: anim.frames.length, cols: Math.min(cols, anim.frames.length), url };
 	}),
 
 	/**
 	 * One animation as a packed strip PNG plus its frame map — what a game engine loads.
 	 *
-	 *   export_spritesheet({ download: true })      // walk-sheet.png and walk-sheet.json
-	 *   export_spritesheet({ cols: 4 })             // folded into rows instead of one long strip
+	 *   await export_spritesheet({ download: true })      // walk-sheet.png and walk-sheet.json
+	 *   await export_spritesheet({ cols: 4 })             // folded into rows instead of one long strip
 	 *
 	 * Cells are uniform and gapless, so an engine that only asks for a frame size (Phaser, Godot,
 	 * a CSS `steps()` background) needs nothing but the PNG. The JSON carries what the strip
@@ -1580,8 +1581,8 @@ const api = {
 	 * One animation as an **animated PNG** — the same picture as `export_animated_svg`, at a fraction
 	 * of the size, and the answer to "can I have this as a gif".
 	 *
-	 *   export_apng({ show: true })                 // look at it
-	 *   export_apng({ scale: 4, download: true })   // and keep it
+	 *   await export_apng({ show: true })                 // look at it
+	 *   await export_apng({ scale: 4, download: true })   // and keep it
 	 *
 	 * An animated SVG holds every frame at once as vector rects, so its size follows the *painted
 	 * rect count*: a 16px sprite is 12 KB and a full 64px scene is over a megabyte. This writes the
@@ -1606,12 +1607,12 @@ const api = {
 		const file = `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}.png`;
 		// built only when something asks for it — the string is four thirds of the file
 		const url = download || show || dataUrl ? ex.toDataURL(png, 'image/png') : undefined;
-		if (download) ex.download(url!, file);
-		if (show) ex.show(url!, `${anim.name} — ${frames} frames, ${(png.length / 1024).toFixed(1)} KB`);
+		if (download) browser.download(url!, file);
+		if (show) browser.show(url!, `${anim.name} — ${frames} frames, ${(png.length / 1024).toFixed(1)} KB`);
 		return { animation: anim.name, file, frames, width: size, height: size, bytes: png.length, ...(dataUrl ? { url } : {}) };
 	}),
 
-	export_spritesheet: ro(function ({ animation, cols, scale = 8, effects = true, transitions = true, normals = false, download = false, show = false }: { animation?: string; cols?: number; scale?: number; effects?: boolean; transitions?: boolean; normals?: boolean; download?: boolean; show?: boolean } = {}) {
+	export_spritesheet: ro(async function ({ animation, cols, scale = 8, effects = true, transitions = true, normals = false, download = false, show = false }: { animation?: string; cols?: number; scale?: number; effects?: boolean; transitions?: boolean; normals?: boolean; download?: boolean; show?: boolean } = {}) {
 		const set = editor.requireSet();
 		const anim = animOf(animation);
 		if (!anim.frames.length) throw new Error(`animation "${anim.name}" has no frames`);
@@ -1623,20 +1624,20 @@ const api = {
 		// same cols and scale either way, so frame i lands in the same cell in both sheets and one
 		// meta describes the pair — that alignment is the whole contract with the engine
 		const { url, meta } = normals
-			? ex.toSpritesheet(set.sprites, ex.normalFrames(set.sprites, anim.frames), set.grid, { cols, scale, effects, transitions: false, colors: ex.normalColorTable(), normals: true, image: `${base}.png` })
-			: ex.toSpritesheet(set.sprites, anim.frames, set.grid, { cols, scale, effects, transitions, image: `${base}.png`, ...(lightable ? { normalImage: `${stem}_n.png` } : {}) });
+			? await ex.toSpritesheet(set.sprites, ex.normalFrames(set.sprites, anim.frames), set.grid, { cols, scale, effects, transitions: false, colors: ex.normalColorTable(), normals: true, image: `${base}.png` })
+			: await ex.toSpritesheet(set.sprites, anim.frames, set.grid, { cols, scale, effects, transitions, image: `${base}.png`, ...(lightable ? { normalImage: `${stem}_n.png` } : {}) });
 		if (download) {
-			ex.download(url, `${base}.png`);
-			ex.downloadJSON(meta, `${base}.json`);
+			browser.download(url, `${base}.png`);
+			browser.downloadJSON(meta, `${base}.json`);
 		}
-		if (show) ex.show(url, `${base}.png`);
+		if (show) browser.show(url, `${base}.png`);
 		return { animation: anim.name, ...meta, url };
 	}),
 
 	export_ico: ro(async function ({ sprite, sizes = [16, 32, 48], download = false } = {} as any) {
 		const t = target(sprite);
 		const url = await ex.toICO(seen(t), t.grid, sizes); // display, not edit: the whole stack
-		if (download) ex.download(url, `${t.sprite.name}.ico`);
+		if (download) browser.download(url, `${t.sprite.name}.ico`);
 		return url;
 	}),
 
@@ -1665,7 +1666,7 @@ const api = {
 			transitions,
 			animations
 		});
-		if (download) ex.downloadBlob(blob, filename);
+		if (download) browser.downloadBlob(blob, filename);
 		const out: Record<string, unknown> = { filename, bytes: blob.size, files, sha256: await hashOf(blob) };
 		if (base64) {
 			let bin = '';
@@ -1679,8 +1680,8 @@ const api = {
 	 * SHA-256 of an artifact, as hex — verify a transfer with one comparison instead of the
 	 * hash-both-sides dance: hash what you exported, then `shasum -a 256` what arrived.
 	 *
-	 *   await sha256(export_png({ scale: 1 }))    // a data URL hashes as its decoded bytes
-	 *   await sha256('some text')                 // a plain string as its UTF-8 bytes
+	 *   await sha256(await export_png({ scale: 1 }))    // a data URL hashes as its decoded bytes
+	 *   await sha256('some text')                       // a plain string as its UTF-8 bytes
 	 *
 	 * Async. `export_zip` already returns one of itself.
 	 */
@@ -1693,14 +1694,14 @@ const api = {
 	export_json: ro(function ({ download = false, set: which, pkg }: { download?: boolean; set?: string; pkg?: string } = {}) {
 		const set = which || pkg ? source(which, pkg) : editor.requireSet();
 		const data = storage.setPayload(set);
-		if (download) ex.downloadJSON(data, `${ex.safeFile(set.name)}.json`);
+		if (download) browser.downloadJSON(data, `${ex.safeFile(set.name)}.json`);
 		return data;
 	}),
 
 	/** Every package, in the exact shape the editor persists. */
 	export_project: ro(function ({ download = false } = {} as any) {
 		const data = JSON.parse(storage.serialise(editor.packages));
-		if (download) ex.downloadJSON(data, 'frogsprite-project.json');
+		if (download) browser.downloadJSON(data, 'frogsprite-project.json');
 		return data;
 	}),
 
@@ -1768,7 +1769,7 @@ const api = {
 			effects,
 			transitions
 		});
-		if (download) ex.download(svg, `${set.name}-${anim.name}.svg`);
+		if (download) browser.download(svg, `${set.name}-${anim.name}.svg`);
 		return svg;
 	}),
 

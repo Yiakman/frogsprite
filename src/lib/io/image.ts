@@ -1,11 +1,10 @@
-// Turning a photo into a sprite: decode, optionally trim dead borders, then alpha-weighted
+// Turning a photo or PNG into a sprite: decode, optionally trim dead borders, then alpha-weighted
 // box-average each grid cell and snap it to the palette.
 //
-// The averaging is done by hand rather than by drawImage-into-a-tiny-canvas: browser downscaling
-// is not a defined box average, and it aliases badly at the ratios involved here (a 1024px source
-// into a 16px grid is 64x). Only the coarse first reduction is left to the browser, where it is
-// both good and cheap.
+// DOM-free: decoding is injectable (browser.ts provides `decodeImageBrowser` for JPEG/WebP/GIF/SVG,
+// and headless callers default to png.ts's pure-JS `decodePNG` for PNG bytes, Blobs, and data URLs).
 import { nearestIndex, parseHex, TRANSPARENT } from '../core/palette.ts';
+import { decodePNG } from './png.ts';
 
 export type Fit = 'contain' | 'cover' | 'stretch';
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -48,7 +47,23 @@ export type Settings = Required<Omit<ImportOptions, 'pixel' | 'crop' | 'transpar
 	transparent: [number, number, number] | null;
 };
 
-export type ImageSource = Blob | string | ImageBitmap | HTMLImageElement | HTMLCanvasElement;
+export type ImageSource =
+	| Uint8Array
+	| Blob
+	| string
+	| ImageBitmap
+	| HTMLImageElement
+	| HTMLCanvasElement;
+
+export type DecodedImage = {
+	data: Uint8ClampedArray;
+	width: number;
+	height: number;
+	/** Ratio between decoded dimensions and the original source (e.g. when capped to MAX_SIDE). */
+	sourceScale?: number;
+};
+
+export type ImageDecoder = (source: ImageSource) => Promise<DecodedImage>;
 
 const DEFAULTS = {
 	fit: 'contain' as Fit,
@@ -90,17 +105,11 @@ export function normalise({ pixel, ...options }: ImportOptions): Settings {
 		if (v !== undefined) (opts as Record<string, unknown>)[k] = v;
 	if (!FITS.includes(opts.fit)) throw new Error(`bad fit ${JSON.stringify(opts.fit)} — use ${FITS.join(', ')}`);
 	range('alpha', opts.alpha, 0, 255);
-	// generous bounds: past these the pixels are flat, clipped or inverted, which is the frame
-	// effects' job (`invert`, `tint`) rather than a pre-quantize touch-up gone very wrong
 	range('contrast', opts.contrast, -1, 1);
 	range('saturation', opts.saturation, 0, 4);
-	// the rest of the rectangle is clamped against the real image in `cropRect`, which is the
-	// first point that knows how big it is; an empty one cannot be salvaged there, so refuse here
 	if (opts.crop && !(opts.crop.w > 0 && opts.crop.h > 0))
 		throw new Error(`crop needs a positive w and h, got ${JSON.stringify(opts.crop)}`);
 	range('tolerance', opts.tolerance, 0, 255);
-	// resolve once, here: a palette index would be no use against source pixels, and snapping the
-	// hex through the palette first would compare against a colour the image does not contain
 	if (opts.transparent !== null) {
 		const rgb = parseHex(String(opts.transparent));
 		if (!rgb)
@@ -112,7 +121,7 @@ export function normalise({ pixel, ...options }: ImportOptions): Settings {
 }
 
 /** Cap the intermediate buffer: a 6000x4000 photo would otherwise be a 96MB ImageData. */
-const MAX_SIDE = 1024;
+export const MAX_SIDE = 1024;
 /** How far a pixel must differ from the corner colour to count as content when trimming. */
 const BORDER_TOLERANCE = 24;
 
@@ -122,9 +131,6 @@ const clamp8 = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v);
  * A source pixel's alpha, or 0 when it is the knocked-out colour. Per channel rather than summed:
  * JPEG moves the three independently, so a cube around the colour catches the ringing that an
  * equivalent sum would either miss or over-reach on.
- *
- * ponytail: every matching pixel goes, wherever it is — white inside the art goes with the white
- * around it. Flood-fill from the border instead if holes in the subject ever become the problem.
  */
 export function knockout(
 	data: Uint8ClampedArray,
@@ -231,13 +237,6 @@ export function layout(fit: Fit, src: Rect, grid: number): { src: Rect; dest: Re
 
 /**
  * Alpha-weighted box average of `src` into the `dest` region of a grid-sized index array.
- * Weighting by alpha matters: transparent pixels are usually stored as transparent *black*, so a
- * naive mean drags every edge of a cut-out image towards dark.
- *
- * `transparent` knocks its colour out here, by zeroing a source pixel's alpha rather than by
- * testing the cell average afterwards. The averaging then ignores those pixels entirely, so an
- * edge cell takes the colour of the subject alone instead of a blend with the background — the
- * difference between a clean edge and a pale fringe all the way round the sprite.
  */
 export function sampleInto(
 	data: Uint8ClampedArray,
@@ -247,12 +246,12 @@ export function sampleInto(
 	out: number[],
 	grid: number,
 	dest: Rect,
-	opts: Omit<Settings, 'fit' | 'trim' | 'crop'>
+	opts: Omit<Settings, 'fit' | 'trim' | 'crop'>,
+	swatches?: readonly number[] | null
 ) {
 	for (let cy = 0; cy < dest.h; cy++) {
 		const fy0 = src.y + (cy * src.h) / dest.h;
 		const fy1 = src.y + ((cy + 1) * src.h) / dest.h;
-		// always cover at least one source row, so upscaling degrades to nearest-neighbour
 		const py0 = Math.max(0, Math.min(srcH - 1, Math.floor(fy0)));
 		const py1 = Math.min(srcH, Math.max(py0 + 1, Math.ceil(fy1)));
 
@@ -292,7 +291,7 @@ export function sampleInto(
 				opts.contrast,
 				opts.saturation
 			);
-			out[i] = nearestIndex(ar, ag, ab);
+			out[i] = nearestIndex(ar, ag, ab, swatches);
 		}
 	}
 }
@@ -313,118 +312,68 @@ export function cropRect({ x, y, w, h }: Rect, scale: number, maxW: number, maxH
 	return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-async function decode(source: ImageSource): Promise<ImageBitmap> {
-	if (typeof source === 'string') {
-		// `export_svg` hands back markup rather than a URL, and feeding it straight back in is the
-		// obvious round-trip. Without this it reaches fetch() and fails as a phantom CORS error.
-		if (source.trimStart().startsWith('<svg'))
-			return svgToBitmap(new Blob([source], { type: 'image/svg+xml' }));
-		// Covers data:, blob: and http(s). Going via a Blob means the canvas is never tainted —
-		// a cross-origin image without CORS headers fails here, at fetch, with a clear message.
-		let res: Response;
-		try {
-			res = await fetch(source);
-		} catch {
-			// A truncated data URL fails here too, and blaming CORS for it sends you hunting the
-			// wrong problem — by far the most likely cause is base64 lost in transit.
+/** Pure RGBA-to-palette-grid pipeline shared by browser and headless decoders. */
+export function pixelsFromRGBA(
+	data: Uint8ClampedArray,
+	width: number,
+	height: number,
+	grid: number,
+	options: ImportOptions = {},
+	{ swatches, sourceScale = 1 }: { swatches?: readonly number[] | null; sourceScale?: number } = {}
+): number[] {
+	const opts = normalise(options);
+	const bounds = opts.crop
+		? cropRect(opts.crop, sourceScale, width, height)
+		: opts.trim
+			? contentBounds(data, width, height, opts.alpha)
+			: { x: 0, y: 0, w: width, h: height };
+	const { src, dest } = layout(opts.fit, bounds, grid);
+	const out = new Array<number>(grid * grid).fill(TRANSPARENT);
+	sampleInto(data, width, height, src, out, grid, dest, opts, swatches);
+	return out;
+}
+
+/**
+ * Default headless decoder: decodes PNG `Uint8Array`, `Blob`, or `data:image/png;base64,...` URLs
+ * purely in JS via `decodePNG` — no `<canvas>` or `createImageBitmap` required.
+ */
+export async function decodePNGSource(source: ImageSource): Promise<DecodedImage> {
+	if (source instanceof Uint8Array) return decodePNG(source);
+	if (source instanceof Blob) return decodePNG(new Uint8Array(await source.arrayBuffer()));
+	if (typeof source === 'string' && source.startsWith('data:')) {
+		const comma = source.indexOf(',');
+		if (comma < 0)
 			throw new Error(
-				source.startsWith('data:')
-					? 'that data URL could not be read — the base64 is most likely truncated or corrupted in transit'
-					: 'could not load that image URL (cross-origin images need CORS headers — a file or data: URL always works)'
+				'that data URL could not be read — the base64 is most likely truncated or corrupted in transit'
+			);
+		let raw: Uint8Array;
+		try {
+			const bin = atob(source.slice(comma + 1));
+			raw = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+		} catch {
+			throw new Error(
+				'that data URL could not be decoded — the base64 is most likely truncated or corrupted in transit'
 			);
 		}
-		if (!res.ok) throw new Error(`could not load image: HTTP ${res.status}`);
-		const blob = await res.blob();
-		// A dev server answers an unknown path with its HTML fallback, which decodes to a baffling
-		// "source image could not be decoded". Say what actually came back instead.
-		if (!blob.type.startsWith('image/'))
-			throw new Error(
-				`that URL returned ${blob.type || 'no content type'}, not an image — check the path is one the server actually serves`
-			);
-		return toBitmap(blob, source.startsWith('data:'));
+		return decodePNG(raw);
 	}
-	return toBitmap(source as Blob, false);
-}
-
-/**
- * A truncated data URL is still *syntactically* valid, so fetch succeeds and only the decode
- * fails — with an opaque browser message. Name the likely cause instead.
- */
-async function toBitmap(blob: Blob, fromDataUrl: boolean): Promise<ImageBitmap> {
-	if (blob.type.includes('svg')) return svgToBitmap(blob);
-	try {
-		return await createImageBitmap(blob);
-	} catch {
-		throw new Error(
-			fromDataUrl
-				? 'that data URL could not be decoded — the base64 is most likely truncated or corrupted in transit'
-				: 'that image could not be decoded — the file may be corrupt or in an unsupported format'
-		);
-	}
-}
-
-/**
- * SVG through an `<img>` rather than straight to `createImageBitmap`, which does not take an SVG
- * blob in every browser. This app exports SVG, so re-importing your own file has to work.
- */
-async function svgToBitmap(blob: Blob): Promise<ImageBitmap> {
-	const url = URL.createObjectURL(blob);
-	const img = new Image();
-	try {
-		img.src = url;
-		await img.decode();
-	} catch {
-		throw new Error('that SVG could not be rendered — it may be malformed');
-	} finally {
-		URL.revokeObjectURL(url);
-	}
-	try {
-		return await createImageBitmap(img);
-	} catch {
-		// The one realistic failure once decode() has succeeded: an SVG carrying only a viewBox has
-		// no intrinsic size to rasterise at, and `naturalWidth` does not report that — Chrome hands
-		// back a default rather than 0, so only the attempt tells you.
-		// ponytail: refuse and say so rather than invent a size. Parse the viewBox for an aspect
-		// ratio if importing width/height-less SVGs ever stops being a rare case.
-		throw new Error(
-			'that SVG has no width and height on its <svg> tag, so there is nothing to size the import from — add them, or export it as a PNG first'
-		);
-	}
+	throw new Error(
+		'headless image import supports PNG Uint8Array, Blob, or data:image/png URL — pass a browser decoder for other formats'
+	);
 }
 
 /** Decode an image and reduce it to one palette index per grid cell. */
 export async function imageToPixels(
 	source: ImageSource,
 	grid: number,
-	options: ImportOptions = {}
+	options: ImportOptions = {},
+	{ decode, swatches }: { decode?: ImageDecoder; swatches?: readonly number[] | null } = {}
 ): Promise<number[]> {
-	// before the decode, so a bad option fails instantly instead of after a fetch
-	const opts = normalise(options);
-	const bitmap = await decode(source);
-	try {
-		const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-		const w = Math.max(1, Math.round(bitmap.width * scale));
-		const h = Math.max(1, Math.round(bitmap.height * scale));
-
-		const canvas = document.createElement('canvas');
-		canvas.width = w;
-		canvas.height = h;
-		const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-		ctx.imageSmoothingEnabled = true;
-		ctx.imageSmoothingQuality = 'high';
-		ctx.drawImage(bitmap, 0, 0, w, h);
-
-		const { data } = ctx.getImageData(0, 0, w, h);
-		const bounds = opts.crop
-			? cropRect(opts.crop, scale, w, h)
-			: opts.trim
-				? contentBounds(data, w, h, opts.alpha)
-				: { x: 0, y: 0, w, h };
-		const { src, dest } = layout(opts.fit, bounds, grid);
-		const out = new Array<number>(grid * grid).fill(TRANSPARENT);
-		sampleInto(data, w, h, src, out, grid, dest, opts);
-		return out;
-	} finally {
-		bitmap.close?.();
-	}
+	// validate before decoding, so a bad option fails instantly instead of after a fetch/decode
+	normalise(options);
+	const decoded = await (decode ?? decodePNGSource)(source);
+	return pixelsFromRGBA(decoded.data, decoded.width, decoded.height, grid, options, {
+		swatches,
+		sourceScale: decoded.sourceScale ?? 1
+	});
 }

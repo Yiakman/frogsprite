@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { beginStroke, endStroke, frogsprite as fs, importFiles } from '../api/commands';
 	import { notify } from './Dialog.svelte';
-	import { paint as render } from '../io/export';
+	import { paint as render } from '../io/browser';
 	import { compose } from '../core/fx';
 	import { PALETTE, TRANSPARENT } from '../core/palette';
 	import { line } from '../core/shapes';
