@@ -96,6 +96,19 @@ export default async function (fs) {
 		assert.match(stdout, /wrote .*gem\.json/);
 		assert.ok(existsSync(join(outDir, 'ruby.png')));
 		assert.equal(JSON.parse(readFileSync(join(outDir, 'gem.json'), 'utf8')).sprites[0].name, 'ruby');
+
+		// Paths containing `=` survive `--out=...` intact
+		const eqDir = join(workDir, 'a=b=c');
+		execFileSync(process.execPath, [BIN, 'run', script, `--out=${eqDir}`], { encoding: 'utf8' });
+		assert.ok(existsSync(join(eqDir, 'ruby.png')));
+
+		// Missing value after `--out` exits non-zero rather than silently writing to cwd
+		assert.throws(() =>
+			execFileSync(process.execPath, [BIN, 'run', script, '--out'], {
+				encoding: 'utf8',
+				stdio: 'pipe'
+			})
+		);
 	} finally {
 		rmSync(workDir, { recursive: true, force: true });
 	}

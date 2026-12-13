@@ -140,7 +140,7 @@ by hand, with the same checks on paper:
 ## Handing it to a game engine
 
 ```js
-fs.export_spritesheet({ animation: 'rush', download: true });
+await fs.export_spritesheet({ animation: 'rush', download: true });
 ```
 
 That writes `rush-sheet.png` **and** `rush-sheet.json`. The PNG is uniform,
@@ -154,7 +154,7 @@ either way; the timing only survives in the frame map.
 
 ```js
 fs.print_frame(4, { animation: 'rush' });   // NOT print_sprite — see below
-fs.contact_sheet({ animation: 'rush' });
+await fs.contact_sheet({ animation: 'rush' });
 ```
 
 `print_sprite` **cannot see a frame**, and this is the mistake to get out of the

@@ -75,18 +75,28 @@ test('working palette, ramp, color, and iso_to_grid stay isolated per engine ins
 
 test('view commands (background, silhouette, zoom, raw, onion) and flush', () => {
 	let flushed = 0;
-	const fs = createEngine(new Session({ flush: () => flushed++ }));
+	const kinds: string[] = [];
+	const fs = createEngine(
+		new Session({
+			flush: () => flushed++,
+			onChange: (k) => kinds.push(k)
+		})
+	);
 	fs.new_package('demo');
 	fs.new_set('s', 8);
 	fs.new_sprite('a');
 	fs.paint_pixel(0, 0, '#ff0000');
+	kinds.length = 0;
 
 	assert.deepEqual(fs.background('iso-grid'), { background: 'iso-grid' });
 	assert.deepEqual(fs.background(), { background: 'checkerboard' });
 	assert.deepEqual(fs.zoom(4, { x: 2, y: 3 }), { zoom: 4, at: { x: 2, y: 3 } });
 	assert.throws(() => fs.zoom(99), /1 to 8/);
-	assert.deepEqual(fs.raw(true), { raw: true });
 	assert.deepEqual(fs.onion(true), { onion: true });
+	assert.ok(!kinds.includes('raw'), 'view changes never fire the raw channel');
+	kinds.length = 0;
+	assert.deepEqual(fs.raw(true), { raw: true });
+	assert.deepEqual(kinds, ['raw'], 'raw() notifies only the raw channel');
 
 	// Preview silhouette changes view only (no undo step)
 	const pastBefore = fs.history().past;

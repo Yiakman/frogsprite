@@ -150,7 +150,7 @@ go somewhere a nudge cannot put them.
 fs.print_frame(0, { animation: 'hit' });      // legend: the negative
 fs.print_frame(1, { animation: 'hit' });      // legend: the same sprite, as painted
 fs.read_frame(1, { animation: 'iframes' }).flat().filter(v => v).length;   // want 0
-fs.contact_sheet({ animation: 'ko' });        // the whole KO at once
+await fs.contact_sheet({ animation: 'ko' });        // the whole KO at once
 ```
 
 And a one-line check that the palette effects are actually *different* from each

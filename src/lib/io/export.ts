@@ -229,7 +229,8 @@ export function sheetLayout(
 	{ cols, scale = 1 }: { cols?: number; scale?: number } = {}
 ) {
 	if (n < 1) throw new Error('no frames');
-	const cell = grid * scale;
+	// Round cell size once here so cell, width, height, and at(i) all agree on fractional scales.
+	const cell = Math.max(1, Math.round(grid * scale));
 	const fits = Math.max(1, Math.floor(MAX_CANVAS / cell));
 	const c = Math.max(1, Math.min(Math.trunc(cols ?? Math.min(n, fits)), n));
 	const rows = Math.ceil(n / c);
@@ -278,25 +279,20 @@ export async function toSpritesheetBytes(
 	}: SpritesheetOptions = {}
 ) {
 	const l = sheetLayout(frames.length, grid, { cols, scale });
-	const cell = Math.max(1, Math.round(l.cell));
-	const width = l.cols * cell;
-	const height = l.rows * cell;
-	const sheet = new Uint8Array(width * height);
+	const sheet = new Uint8Array(l.width * l.height);
 	const map = frames.map((f, i) => {
 		const { x, y } = l.at(i);
-		const ox = Math.round(x);
-		const oy = Math.round(y);
 		// the last sub-step, so a frame with a transition lands finished rather than caught halfway;
 		// the remap has to happen per frame, between composing and packing: a flip moved the pixels,
 		// and only now can the directions they hold be turned to match
 		const composed = compose(frames, i, sprites, grid, 1, { effects, transitions });
 		const src = normals ? bakeNormals(composed, f.fx) : composed;
-		const scaled = scaleIndices(src, grid, grid, cell, cell);
-		for (let row = 0; row < cell; row++)
-			sheet.set(scaled.subarray(row * cell, (row + 1) * cell), (oy + row) * width + ox);
-		return { index: i, sprite: f.sprite, x: ox, y: oy, w: cell, h: cell, ms: f.ms };
+		const scaled = scaleIndices(src, grid, grid, l.cell, l.cell);
+		for (let row = 0; row < l.cell; row++)
+			sheet.set(scaled.subarray(row * l.cell, (row + 1) * l.cell), (y + row) * l.width + x);
+		return { index: i, sprite: f.sprite, x, y, w: l.cell, h: l.cell, ms: f.ms };
 	});
-	const png = await encodePNG(sheet, width, height, rgbTable(colors), TRANSPARENT);
+	const png = await encodePNG(sheet, l.width, l.height, rgbTable(colors), TRANSPARENT);
 	return {
 		png,
 		meta: {
@@ -307,12 +303,12 @@ export async function toSpritesheetBytes(
 			...(normalImage ? { normalImage } : {}),
 			grid,
 			scale,
-			frameWidth: cell,
-			frameHeight: cell,
+			frameWidth: l.cell,
+			frameHeight: l.cell,
 			cols: l.cols,
 			rows: l.rows,
-			width,
-			height,
+			width: l.width,
+			height: l.height,
 			duration: map.reduce((a, f) => a + f.ms, 0),
 			frames: map
 		}

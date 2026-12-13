@@ -53,12 +53,12 @@ function parseServerArgs(args) {
       const val = parseInt(args[++i], 10)
       if (!isNaN(val)) options.port = val
     } else if (arg.startsWith('--port=')) {
-      const val = parseInt(arg.split('=')[1], 10)
+      const val = parseInt(arg.slice('--port='.length), 10)
       if (!isNaN(val)) options.port = val
     } else if (arg === '--host') {
       options.host = args[++i] || 'localhost'
     } else if (arg.startsWith('--host=')) {
-      options.host = arg.split('=')[1] || 'localhost'
+      options.host = arg.slice('--host='.length) || 'localhost'
     }
   }
 
@@ -77,9 +77,15 @@ function parseRunArgs(args) {
     if (arg === '--help' || arg === '-h') {
       options.help = true
     } else if (arg === '--out' || arg === '-o') {
-      options.outDir = args[++i] || process.cwd()
+      const val = args[++i]
+      if (!val || val.startsWith('-')) {
+        throw new Error(`option ${arg} requires a directory path`)
+      }
+      options.outDir = val
     } else if (arg.startsWith('--out=')) {
-      options.outDir = arg.split('=')[1] || process.cwd()
+      const val = arg.slice('--out='.length)
+      if (!val) throw new Error('option --out= requires a non-empty directory path')
+      options.outDir = val
     } else if (!arg.startsWith('-') && !options.script) {
       options.script = arg
     }

@@ -178,7 +178,7 @@ export function inspectionCommands(
 
 		raw: ro(function (on: boolean = !session.raw) {
 			session.peekApi = !!on;
-			session.emit('view');
+			session.emit('raw');
 			return { raw: session.raw };
 		}),
 

@@ -117,10 +117,13 @@ async function svgToBitmap(blob: Blob): Promise<ImageBitmap> {
 	}
 }
 
-async function toBitmap(blob: Blob, fromDataUrl: boolean): Promise<ImageBitmap> {
-	if (blob.type.includes('svg')) return svgToBitmap(blob);
+async function toBitmap(
+	source: Exclude<ImageSource, string | Uint8Array>,
+	fromDataUrl: boolean
+): Promise<ImageBitmap> {
+	if (source instanceof Blob && source.type.includes('svg')) return svgToBitmap(source);
 	try {
-		return await createImageBitmap(blob);
+		return await createImageBitmap(source);
 	} catch {
 		throw new Error(
 			fromDataUrl
@@ -155,7 +158,7 @@ async function decodeToBitmap(source: ImageSource): Promise<ImageBitmap> {
 			);
 		return toBitmap(blob, source.startsWith('data:'));
 	}
-	return toBitmap(source as Blob, false);
+	return toBitmap(source, false);
 }
 
 /** Browser image decoder: decodes any browser-supported format and caps at `MAX_SIDE` on canvas. */

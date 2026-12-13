@@ -173,6 +173,40 @@ test('toSpritesheet packs frames, bakes normal flips, and returns exact metadata
 	assert.equal(nImg.data[7], 255);
 });
 
+test('toSpritesheetBytes handles fractional scales without out-of-bounds crash or cell overlap', async () => {
+	const red = toIndex('#ff0000');
+	const green = toIndex('#00ff00');
+	const blue = toIndex('#0000ff');
+	const yellow = toIndex('#ffff00');
+	const solid = (c: number) => new Uint8Array(16 * 16).fill(c);
+	const sprites = [
+		sp('f0', solid(red)),
+		sp('f1', solid(green)),
+		sp('f2', solid(blue)),
+		sp('f3', solid(yellow))
+	];
+	const frames = sprites.map((s) => ({ sprite: s.name, ms: 100 }));
+
+	// 16 * 1.03 = 16.48 -> rounds down to 16 (previously threw RangeError at frame 3)
+	const down = await toSpritesheetBytes(sprites, frames, 16, { cols: 4, scale: 1.03 });
+	assert.equal(down.meta.frameWidth, 16);
+	assert.equal(down.meta.width, 64);
+	assert.deepEqual(down.meta.frames.map((f) => f.x), [0, 16, 32, 48]);
+	const downImg = await decodePNG(down.png);
+	assert.equal(downImg.width, 64);
+	assert.equal(downImg.height, 16);
+
+	// 16 * 1.1 = 17.6 -> rounds up to 18 (previously overlapped by 1px between adjacent cells)
+	const up = await toSpritesheetBytes(sprites, frames, 16, { cols: 4, scale: 1.1 });
+	assert.equal(up.meta.frameWidth, 18);
+	assert.equal(up.meta.width, 72);
+	assert.deepEqual(up.meta.frames.map((f) => f.x), [0, 18, 36, 54]);
+	const upImg = await decodePNG(up.png);
+	// Last column of cell 0 (x=17) must stay red, not overwritten by green from cell 1 (x=18)
+	assert.deepEqual(Array.from(upImg.data.subarray(17 * 4, 18 * 4)), [255, 0, 0, 255]);
+	assert.deepEqual(Array.from(upImg.data.subarray(18 * 4, 19 * 4)), [0, 255, 0, 255]);
+});
+
 test('toContactSheetBytes renders numbered frames on a dark backdrop without a canvas', async () => {
 	const red = toIndex('#ff0000');
 	const sprites = [sp('a', Uint8Array.of(red, 0, 0, 0))];

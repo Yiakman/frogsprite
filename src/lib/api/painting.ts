@@ -17,7 +17,6 @@ import { ISO_FACE } from '../core/normals.ts';
 import { TRANSPARENT } from '../core/palette.ts';
 import * as shape from '../core/shapes.ts';
 import type { Point } from '../core/shapes.ts';
-import type { Sprite } from '../core/types.ts';
 import { imageToPixels, type ImageSource, type ImportOptions } from '../io/image.ts';
 import type { Color, CommandContext, RotateOpts, ShapeOpts } from './context.ts';
 
@@ -91,8 +90,8 @@ export function paintingCommands(ctx: CommandContext) {
 			let name: string;
 			let dest: { name: string; pixels: Uint8Array };
 			if (newSprite) {
-				const sprite: Sprite = { name: newSprite, layers: [newLayer(BASE, set.grid)] };
-				set.sprites.push(sprite);
+				set.sprites.push({ name: newSprite, layers: [newLayer(BASE, set.grid)] });
+				const sprite = set.sprites[set.sprites.length - 1];
 				name = sprite.name;
 				dest = { name: BASE, pixels: paintable(sprite.layers[0]) };
 				session.stop();

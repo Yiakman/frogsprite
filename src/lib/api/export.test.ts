@@ -76,6 +76,10 @@ test('normals_from_sprite, export_normal_map, export_spritesheet normals, and ex
 	const lit = await fs.export_lit({ animation: 'jump' });
 	assert.equal(lit.frames, 2);
 	assert.match(lit.html, /<!doctype html>/);
+
+	// Empty set (or set with no albedo sprites) returns [] instead of crashing
+	fs.new_set('empty', 8);
+	assert.deepEqual(fs.normals_from_sprite('*'), []);
 });
 
 test('export_zip, export_json, export_project round-trip through import_set and import_project', async () => {

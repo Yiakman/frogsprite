@@ -12,9 +12,14 @@ import type { Frame, Layer, Package, Sprite } from './types.ts';
 import type { ImageDecoder } from '../io/image.ts';
 import * as storage from '../io/storage.ts';
 
-export type ChangeKind = 'doc' | 'selection' | 'playback' | 'view';
+export type ChangeKind = 'doc' | 'selection' | 'playback' | 'view' | 'raw';
 
 export type SessionHost = {
+	/**
+	 * Optional reactive wrapper applied whenever `session.packages` is initialized or replaced
+	 * (e.g. Svelte 5's `$state` in `store.svelte.ts`). Defaults to identity in headless Node.
+	 */
+	wrap?: <T>(value: T) => T;
 	/** Persist the current packages (browser wires localStorage; headless defaults to no-op). */
 	save?: (packages: Package[]) => void;
 	/** Flush any queued persistence write immediately. */
@@ -40,7 +45,7 @@ const find = <T extends { name: string }>(list: T[], name: string) =>
 	list.find((x) => x.name === name);
 
 export class Session {
-	packages: Package[] = [];
+	#packages: Package[];
 	sel: Selection = { ...EMPTY_SEL };
 	color = 1;
 	/** Canvas backdrop: a palette index, 0 for checkerboard, or `'iso-grid'`. View setting, not persisted. */
@@ -80,6 +85,14 @@ export class Session {
 
 	constructor(host: SessionHost = {}) {
 		this.host = host;
+		this.#packages = host.wrap ? host.wrap<Package[]>([]) : [];
+	}
+
+	get packages(): Package[] {
+		return this.#packages;
+	}
+	set packages(value: Package[]) {
+		this.#packages = this.host.wrap ? this.host.wrap(value) : value;
 	}
 
 	subscribe(fn: (kind: ChangeKind) => void): () => void {

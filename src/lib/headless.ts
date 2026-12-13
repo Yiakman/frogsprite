@@ -40,7 +40,7 @@ function decodeDataString(data: string): Uint8Array | string {
 	const header = data.slice(0, comma);
 	const payload = data.slice(comma + 1);
 	if (header.includes(';base64')) {
-		return Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+		return Buffer.from(payload, 'base64');
 	}
 	return decodeURIComponent(payload);
 }

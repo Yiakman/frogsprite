@@ -149,3 +149,24 @@ test('working palette re-snaps the active pen colour and snapshot reflects view 
 	assert.equal(snap.packages[0].sets[0].sprites[0].layers[0].name, 'layer-0');
 	assert.equal(PALETTE[s.color].startsWith('#'), true);
 });
+
+test('SessionHost.wrap wraps packages on init, reassignment, and undo/redo', () => {
+	const wrapped = new WeakSet<object>();
+	const s = new Session({
+		wrap<T>(v: T): T {
+			if (v && typeof v === 'object') wrapped.add(v);
+			return v;
+		}
+	});
+	assert.ok(wrapped.has(s.packages), 'initial packages array is wrapped');
+
+	const before = s.checkpoint();
+	s.packages = [{ name: 'p', sets: [] }];
+	assert.ok(wrapped.has(s.packages), 'reassigned packages array is wrapped');
+	s.settle(before);
+
+	s.undo();
+	assert.ok(wrapped.has(s.packages), 'restored packages array after undo is wrapped');
+	s.redo();
+	assert.ok(wrapped.has(s.packages), 'restored packages array after redo is wrapped');
+});

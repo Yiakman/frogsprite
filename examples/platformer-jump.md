@@ -188,7 +188,7 @@ The same six poses, lit by a moving light, without drawing anything new:
 
 ```js
 fs.normals_from_sprite('*');     // six maps, one per pose, named idle.n, crouch.n, ...
-fs.export_lit({ animation: 'jump', download: true });
+await fs.export_lit({ animation: 'jump', download: true });
 ```
 
 `normals_from_sprite` reads the silhouette and writes a bevel: flat across the interior, turning

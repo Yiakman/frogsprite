@@ -1,9 +1,11 @@
 // Thin Svelte 5 reactive adapter over the framework-free `Session`.
 //
-// `Session` owns plain JS state with zero Svelte proxies (avoiding deep-proxy overhead on pixel
-// buffers and proxy-identity traps). This adapter bridges `Session` change notifications into
-// Svelte reactivity via `createSubscriber` and holds the three UI-only state fields (`peekKey`,
-// `peekPointer`, `panelSection`).
+// `Session` stays 100% Svelte-free and accepts an optional `host.wrap` hook; here we pass `$state`
+// so in-place mutations to `packages` metadata (adding/reordering layers, frames, or frame effects)
+// remain fine-grained reactive across `$derived` and `{#each}` blocks while Svelte leaves the
+// `Uint8Array` pixel buffers unproxied. Coarse channels (`doc`, `selection`, `playback`, `view`,
+// `raw`) bridge scalar/top-level updates via `createSubscriber`, keeping `raw` off `view` so
+// palette clicks and zoom never re-flatten the canvas.
 import { createSubscriber } from 'svelte/reactivity';
 import { Session } from '../core/session.ts';
 import type { Frame, Layer, Package, Painted, Sprite } from '../core/types.ts';
@@ -24,9 +26,14 @@ class Editor {
 	#subSel: () => void;
 	#subPlay: () => void;
 	#subView: () => void;
+	#subRaw: () => void;
 
 	constructor() {
 		this.session = new Session({
+			wrap: <T>(value: T): T => {
+				const reactive = $state(value);
+				return reactive;
+			},
 			save: (packages) => storage.save(packages),
 			flush: () => storage.flush(),
 			onInspect: () => {
@@ -58,6 +65,11 @@ class Editor {
 		this.#subView = createSubscriber((update) =>
 			this.session.subscribe((k) => {
 				if (k === 'view') update();
+			})
+		);
+		this.#subRaw = createSubscriber((update) =>
+			this.session.subscribe((k) => {
+				if (k === 'raw') update();
 			})
 		);
 	}
@@ -120,11 +132,11 @@ class Editor {
 	}
 
 	get peekApi(): boolean {
-		this.#subView();
+		this.#subRaw();
 		return this.session.peekApi;
 	}
 	get raw(): boolean {
-		this.#subView();
+		this.#subRaw();
 		return this.session.peekApi || this.peekKey || this.peekPointer;
 	}
 	/** Drop the momentary holds only — a window blur can leave a held key or button stuck. */
@@ -219,7 +231,7 @@ class Editor {
 		this.#subDoc();
 		this.#subSel();
 		this.#subPlay();
-		this.#subView();
+		this.#subRaw();
 		void this.peekKey;
 		void this.peekPointer;
 		return this.session.shownPixels;

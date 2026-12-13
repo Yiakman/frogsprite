@@ -49,11 +49,13 @@ export function exportCommands(ctx: CommandContext) {
 				else set.sprites.push({ name: named, layers: [{ name: BASE, pixels: labels }] });
 				return { sprite: named, from: name, painted };
 			});
-			session.setSelection({
-				...session.sel,
-				sprite: made[made.length - 1].sprite,
-				layer: BASE
-			});
+			if (made.length) {
+				session.setSelection({
+					...session.sel,
+					sprite: made[made.length - 1].sprite,
+					layer: BASE
+				});
+			}
 			return sprite === '*' ? made : made[0];
 		}),
 
