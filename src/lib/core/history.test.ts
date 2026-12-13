@@ -60,3 +60,16 @@ test('a push can be taken back, redo branch and all', () => {
 	history.rollback();
 	assert.deepEqual(history.depth(), { past: 1, future: 0 }, 'and rolling back twice is not two pops');
 });
+
+test('createHistory produces independent stacks per session', () => {
+	const a = history.createHistory(3);
+	const b = history.createHistory(3);
+	const sel = { pkg: 'p', set: 's', sprite: 'a', anim: 'walk', layer: 'layer-0' };
+	a.push({ raw: 'A1', sel });
+	a.push({ raw: 'A2', sel });
+	b.push({ raw: 'B1', sel });
+	assert.deepEqual(a.depth(), { past: 2, future: 0 });
+	assert.deepEqual(b.depth(), { past: 1, future: 0 });
+	assert.equal(a.undo({ raw: 'A3', sel })?.raw, 'A2');
+	assert.deepEqual(b.depth(), { past: 1, future: 0 });
+});
