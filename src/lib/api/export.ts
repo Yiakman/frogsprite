@@ -121,10 +121,14 @@ export function exportCommands(ctx: CommandContext) {
 			return { name, frames: frames.length, html };
 		}),
 
-		export_svg: ro(function ({ sprite, scale = 1, download = false } = {} as any) {
+		export_svg: ro(function ({
+			sprite,
+			scale = 1,
+			download = false
+		}: { sprite?: string; scale?: number; download?: boolean } = {}) {
 			const t = target(sprite);
 			const svg = ex.toSVG(seen(t), t.grid, scale);
-			if (download) deliverFile(svg, `${t.sprite.name}.svg`, 'image/svg+xml; charset=utf-8');
+			if (download) deliverFile(svg, `${ex.safeFile(t.sprite.name)}.svg`, 'image/svg+xml; charset=utf-8');
 			return svg;
 		}),
 
@@ -133,10 +137,10 @@ export function exportCommands(ctx: CommandContext) {
 			scale = 8,
 			download = false,
 			show = false
-		} = {} as any) {
+		}: { sprite?: string; scale?: number; download?: boolean; show?: boolean } = {}) {
 			const t = target(sprite);
 			const bytes = await ex.toPNGBytes(seen(t), t.grid, scale);
-			if (download) deliverFile(bytes, `${t.sprite.name}.png`, 'image/png');
+			if (download) deliverFile(bytes, `${ex.safeFile(t.sprite.name)}.png`, 'image/png');
 			const url = ex.toDataURL(bytes, 'image/png');
 			if (show) deliverShow(url, t.sprite.name);
 			return url;
@@ -283,10 +287,14 @@ export function exportCommands(ctx: CommandContext) {
 			return { animation: anim.name, ...meta, url };
 		}),
 
-		export_ico: ro(async function ({ sprite, sizes = [16, 32, 48], download = false } = {} as any) {
+		export_ico: ro(async function ({
+			sprite,
+			sizes = [16, 32, 48],
+			download = false
+		}: { sprite?: string; sizes?: number[]; download?: boolean } = {}) {
 			const t = target(sprite);
 			const bytes = await ex.toICOBytes(seen(t), t.grid, sizes);
-			if (download) deliverFile(bytes, `${t.sprite.name}.ico`, 'image/x-icon');
+			if (download) deliverFile(bytes, `${ex.safeFile(t.sprite.name)}.ico`, 'image/x-icon');
 			return ex.toDataURL(bytes, 'image/x-icon');
 		}),
 
@@ -297,7 +305,14 @@ export function exportCommands(ctx: CommandContext) {
 			animations = true,
 			download = false,
 			base64 = false
-		} = {} as any) {
+		}: {
+			scale?: number;
+			effects?: boolean;
+			transitions?: boolean;
+			animations?: boolean | string[];
+			download?: boolean;
+			base64?: boolean;
+		} = {}) {
 			const set = session.requireSet();
 			if (!set.sprites.length) throw new Error(`set "${set.name}" has no sprites to export`);
 			const { blob, filename, files } = await ex.setArchive(set, {
@@ -333,7 +348,7 @@ export function exportCommands(ctx: CommandContext) {
 			return data;
 		}),
 
-		export_project: ro(function ({ download = false } = {} as any) {
+		export_project: ro(function ({ download = false }: { download?: boolean } = {}) {
 			const data = JSON.parse(storage.serialise(session.packages));
 			if (download) deliverJSON(data, 'frogsprite-project.json');
 			return data;
@@ -385,18 +400,26 @@ export function exportCommands(ctx: CommandContext) {
 			effects = true,
 			transitions = true,
 			download = false
-		} = {} as any) {
+		}: {
+			animation?: string;
+			scale?: number;
+			effects?: boolean;
+			transitions?: boolean;
+			download?: boolean;
+		} = {}) {
 			const set = session.requireSet();
-			const anim = animation
-				? set.animations.find((a) => a.name === animation)
-				: session.requireAnimation();
-			if (!anim) throw new Error(`no animation "${animation}" in set "${set.name}"`);
+			const anim = animOf(animation);
 			const svg = ex.toAnimatedSVG(set.sprites, anim.frames, set.grid, {
 				scale,
 				effects,
 				transitions
 			});
-			if (download) deliverFile(svg, `${set.name}-${anim.name}.svg`, 'image/svg+xml; charset=utf-8');
+			if (download)
+				deliverFile(
+					svg,
+					`${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}.svg`,
+					'image/svg+xml; charset=utf-8'
+				);
 			return svg;
 		})
 	};

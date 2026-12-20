@@ -134,3 +134,27 @@ test('download and show delegate to SessionHost and refuse clearly when headless
 	]);
 	assert.deepEqual(shown, ['frog-jump-sheet.png']);
 });
+
+test('all exporters sanitize set, sprite, and animation names via safeFile', async () => {
+	const files: string[] = [];
+	const fs = createEngine(new Session({ writeFile: (_d, file) => files.push(file) }));
+	fs.new_package('p');
+	fs.new_set('my set/1', 8);
+	fs.new_sprite('hero/idle 0');
+	fs.shapes.square(1, 1, 2, '#ff0000');
+	fs.set_animation([{ sprite: 'hero/idle 0', ms: 100 }], 'run/fast 1');
+
+	fs.export_svg({ download: true });
+	await fs.export_png({ download: true });
+	await fs.export_ico({ sizes: [16], download: true });
+	fs.export_animated_svg({ download: true });
+	await fs.export_apng({ download: true });
+
+	assert.deepEqual(files, [
+		'hero_idle_0.svg',
+		'hero_idle_0.png',
+		'hero_idle_0.ico',
+		'my_set_1-run_fast_1.svg',
+		'my_set_1-run_fast_1.png'
+	]);
+});
