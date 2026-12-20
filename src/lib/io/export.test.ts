@@ -9,10 +9,13 @@ import {
 	sheetLayout,
 	toAnimatedSVG,
 	toAPNG,
+	toBase64,
 	toContactSheetBytes,
 	toICO,
+	toICOBytes,
 	toLitHTML,
 	toNormalPNG,
+	toNormalPNGBytes,
 	toPNG,
 	toPNGBytes,
 	toSpritesheet,
@@ -296,4 +299,24 @@ test('toAPNG and toLitHTML work headlessly', async () => {
 	});
 	assert.match(html, /frog\/idle — lit/);
 	assert.ok(PALETTE[red] === '#ff0000');
+});
+
+test('toNormalPNGBytes, toICOBytes, and toBase64 produce raw bytes and chunked base64', async () => {
+	const flat = LABEL_INDEX[0];
+	const normBytes = await toNormalPNGBytes(Uint8Array.of(flat, 0, 0, 0), 2, 1, false);
+	const normImg = await decodePNG(normBytes);
+	assert.deepEqual(Array.from(normImg.data.subarray(0, 4)), [128, 128, 255, 255]);
+
+	const red = toIndex('#ff0000');
+	const icoBytes = await toICOBytes(Uint8Array.of(red, 0, 0, red), 2, [16]);
+	const icoView = new DataView(icoBytes.buffer, icoBytes.byteOffset, icoBytes.byteLength);
+	assert.equal(icoView.getUint16(2, true), 1);
+	assert.equal(icoView.getUint16(4, true), 1);
+
+	// >64 KB payload exercises multi-chunk encoding in toBase64
+	const big = new Uint8Array(70_000);
+	for (let i = 0; i < big.length; i++) big[i] = i & 0xff;
+	const b64 = toBase64(big);
+	const roundTripped = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+	assert.deepEqual(roundTripped, big);
 });

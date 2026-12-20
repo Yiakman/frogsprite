@@ -386,6 +386,21 @@ export function bakeNormals(pixels: Uint8Array, fx: Frame['fx']): Uint8Array {
 	return out;
 }
 
+/** Raw normal map PNG bytes: labels translated to true normal RGB, which is the only place that happens. */
+export async function toNormalPNGBytes(
+	pixels: Pixels,
+	grid: number,
+	scale = 1,
+	flipY = false
+): Promise<Uint8Array> {
+	if (!Number.isInteger(scale) || scale < 1)
+		throw new Error(
+			`normal map scale must be a whole number, got ${scale} — ` +
+				'a fractional one antialiases, inventing colours between two directions'
+		);
+	return toPNGBytes(pixels, grid, scale, normalColors(flipY));
+}
+
 /** A normal map as a PNG data URL: labels translated to true normal RGB, which is the only place that happens. */
 export async function toNormalPNG(
 	pixels: Pixels,
@@ -393,12 +408,7 @@ export async function toNormalPNG(
 	scale = 1,
 	flipY = false
 ): Promise<string> {
-	if (!Number.isInteger(scale) || scale < 1)
-		throw new Error(
-			`normal map scale must be a whole number, got ${scale} — ` +
-				'a fractional one antialiases, inventing colours between two directions'
-		);
-	return toPNG(pixels, grid, scale, normalColors(flipY));
+	return toDataURL(await toNormalPNGBytes(pixels, grid, scale, flipY), 'image/png');
 }
 
 /** Raw indexed PNG bytes, canvas-free. */
@@ -423,8 +433,12 @@ export async function toPNG(
 	return toDataURL(await toPNGBytes(pixels, grid, scale, colors), 'image/png');
 }
 
-/** ICO containing PNG-compressed images (supported since Vista), canvas-free. */
-export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]): Promise<string> {
+/** Raw ICO bytes containing PNG-compressed images (supported since Vista), canvas-free. */
+export async function toICOBytes(
+	pixels: Pixels,
+	grid: number,
+	sizes = [16, 32, 48]
+): Promise<Uint8Array> {
 	const src = asUint8(pixels);
 	const table = rgbTable();
 	const images = await Promise.all(
@@ -452,7 +466,12 @@ export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]):
 		buf.set(img, offset);
 		offset += img.length;
 	});
-	return toDataURL(buf, 'image/x-icon');
+	return buf;
+}
+
+/** ICO containing PNG-compressed images (supported since Vista), canvas-free. */
+export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]): Promise<string> {
+	return toDataURL(await toICOBytes(pixels, grid, sizes), 'image/x-icon');
 }
 
 export const safeFile = (s: string) => s.replace(/[^\w.-]+/g, '_') || 'unnamed';
@@ -692,9 +711,17 @@ export async function toAPNG(
 	return { png: await encodeAPNG(out, size, size, rgbTable(), TRANSPARENT), frames: out.length, size };
 }
 
+/** Encode raw bytes as base64 in 32 KB chunks — avoids O(N) string concat and call-stack limits. */
+export function toBase64(data: Uint8Array): string {
+	const CHUNK = 0x8000;
+	const parts: string[] = [];
+	for (let i = 0; i < data.length; i += CHUNK) {
+		parts.push(String.fromCharCode(...data.subarray(i, i + CHUNK)));
+	}
+	return btoa(parts.join(''));
+}
+
 /** Bytes as a `data:` URL — works identically in browsers and Node. */
 export function toDataURL(data: Uint8Array, mime: string) {
-	let bin = '';
-	for (const b of data) bin += String.fromCharCode(b);
-	return `data:${mime};base64,` + btoa(bin);
+	return `data:${mime};base64,${toBase64(data)}`;
 }
