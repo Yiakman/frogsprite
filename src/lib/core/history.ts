@@ -88,14 +88,3 @@ export function createHistory(limit = DEFAULT_LIMIT): History {
 
 	return { push, rollback, begin, end, undo, redo, depth, reset };
 }
-
-// Default module-level stack retained for backwards compatibility with existing callers/tests.
-const shared = createHistory();
-export const push = shared.push;
-export const rollback = shared.rollback;
-export const begin = shared.begin;
-export const end = shared.end;
-export const undo = shared.undo;
-export const redo = shared.redo;
-export const depth = shared.depth;
-export const reset = shared.reset;

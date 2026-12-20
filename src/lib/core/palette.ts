@@ -31,25 +31,9 @@ export const RGB: [number, number, number][] = PALETTE.map((c) =>
 );
 
 /**
- * The subset of the palette that snapping is allowed to choose from — `null` for all 256. A *view*
- * setting in the same sense as `background` and `silhouette`: it constrains what you paint, never
- * what is stored, so every sprite stays a plain index into the same 256 and nothing needs migrating.
- *
- * It lives here rather than on the store because `nearestIndex` is the one choke point every
- * hex-to-index path runs through — `toIndex`, `ramp` and the image importer all land on it — so
- * constraining it here constrains all of them, and this module has to stay framework-free for
- * `node --test`.
- */
-let swatches: number[] | null = null;
-
-export const activeSwatches = (): number[] | null => swatches && swatches.slice();
-
-/**
  * Hex strings (or bare indices) to the indices they occupy on the cube.
  *
- * Snapped against `ALL` on purpose: resolving a new working set through the *current* one would
- * mean `palette('pico8')` then `palette('sweetie16')` quantised sweetie16 through pico8's sixteen
- * colours. A palette is always chosen from the whole cube, whatever is active when you choose it.
+ * Snapped against `ALL` on purpose: a palette is always chosen from the whole cube.
  */
 export function resolveSwatches(colors: readonly (string | number)[]): number[] {
 	return colors.map((c) => {
@@ -68,12 +52,6 @@ export function normaliseSwatches(list: readonly number[] | null): number[] | nu
 	return seen;
 }
 
-/** Indices only, TRANSPARENT dropped (it is always reachable) and duplicates collapsed. */
-export function setSwatches(list: readonly number[] | null) {
-	swatches = normaliseSwatches(list);
-	return swatches ? swatches.slice() : null;
-}
-
 /** '#rgb' / '#rrggbb' to a raw RGB triple, unsnapped — null if it is not a colour. */
 export function parseHex(s: string): [number, number, number] | null {
 	let h = s.trim().replace(/^#/, '');
@@ -84,8 +62,7 @@ export function parseHex(s: string): [number, number, number] | null {
 
 /**
  * Resolve a colour argument to a palette index. Accepts an index, '#rrggbb', or 'transparent'.
- * Pass `from` to constrain snapping to a specific working palette (or `null` for all 256); omit
- * to use the module-level working set.
+ * Pass `from` to constrain snapping to a specific working palette (defaults to all 256).
  */
 export function toIndex(
 	color: number | string | null | undefined,
@@ -165,16 +142,13 @@ export const tint = (i: number, hue: Hue): number =>
 	})[i];
 
 /**
- * Closest opaque palette entry to an RGB triple, chosen from the active working set.
- *
- * `from` overrides that set: pass `ALL` to scan the whole palette regardless of what is active.
- * Only the effect tables below do, and deliberately — see the note on `table`.
+ * Closest opaque palette entry to an RGB triple, chosen from `from` (or all 256 when omitted/null).
  */
 export function nearestIndex(
 	r: number,
 	g: number,
 	b: number,
-	from: readonly number[] | null = swatches
+	from: readonly number[] | null = null
 ): number {
 	// ponytail: linear scan, not a k-d tree. ~260k comparisons for a full 32x32 import at all 256,
 	// and proportionally less inside a working set.
