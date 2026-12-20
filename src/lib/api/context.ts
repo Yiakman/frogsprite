@@ -66,21 +66,13 @@ export function createContext(session: Session) {
 	/** Reads, or changes only view/selection/playback: never snapshots or saves the document. */
 	const ro = <T extends (...a: any[]) => any>(fn: T): T => wrap(false, fn);
 
-	const deliverDownload = (data: string, filename: string) => {
-		if (!session.host.download)
+	const deliverFile = (data: Uint8Array | string, filename: string, mime: string) => {
+		if (!session.host.writeFile)
 			throw new Error('download: true requires a browser or headless output host');
-		session.host.download(data, filename);
+		session.host.writeFile(data, filename, mime);
 	};
-	const deliverBlob = async (blob: Blob, filename: string) => {
-		if (!session.host.downloadBlob)
-			throw new Error('download: true requires a browser or headless output host');
-		await session.host.downloadBlob(blob, filename);
-	};
-	const deliverJSON = (data: unknown, filename: string) => {
-		if (!session.host.downloadJSON)
-			throw new Error('download: true requires a browser or headless output host');
-		session.host.downloadJSON(data, filename);
-	};
+	const deliverJSON = (data: unknown, filename: string) =>
+		deliverFile(JSON.stringify(data, null, 2), filename, 'application/json');
 	const deliverShow = (url: string, title: string) => {
 		if (!session.host.show) throw new Error('show: true requires a browser UI');
 		return session.host.show(url, title);
@@ -261,8 +253,7 @@ export function createContext(session: Session) {
 		toIndex,
 		mut,
 		ro,
-		deliverDownload,
-		deliverBlob,
+		deliverFile,
 		deliverJSON,
 		deliverShow,
 		readGround,

@@ -16,8 +16,7 @@ export function exportCommands(ctx: CommandContext) {
 		seen,
 		source,
 		animOf,
-		deliverDownload,
-		deliverBlob,
+		deliverFile,
 		deliverJSON,
 		deliverShow
 	} = ctx;
@@ -68,9 +67,9 @@ export function exportCommands(ctx: CommandContext) {
 			const name = target(sprite).sprite.name;
 			const base = name.endsWith('.n') ? name.slice(0, -2) : name;
 			const t = target(`${base}.n`);
-			const url = await ex.toNormalPNG(seen(t), t.grid, scale, flipY);
-			if (download) deliverDownload(url, `${ex.safeFile(base)}_n.png`);
-			return url;
+			const bytes = await ex.toNormalPNGBytes(seen(t), t.grid, scale, flipY);
+			if (download) deliverFile(bytes, `${ex.safeFile(base)}_n.png`, 'image/png');
+			return ex.toDataURL(bytes, 'image/png');
 		}),
 
 		export_lit: ro(async function ({
@@ -118,18 +117,14 @@ export function exportCommands(ctx: CommandContext) {
 				file: ex.safeFile(name),
 				zoom
 			});
-			if (download)
-				await deliverBlob(
-					new Blob([html], { type: 'text/html' }),
-					`${ex.safeFile(name)}-lit.html`
-				);
+			if (download) deliverFile(html, `${ex.safeFile(name)}-lit.html`, 'text/html; charset=utf-8');
 			return { name, frames: frames.length, html };
 		}),
 
 		export_svg: ro(function ({ sprite, scale = 1, download = false } = {} as any) {
 			const t = target(sprite);
 			const svg = ex.toSVG(seen(t), t.grid, scale);
-			if (download) deliverDownload(svg, `${t.sprite.name}.svg`);
+			if (download) deliverFile(svg, `${t.sprite.name}.svg`, 'image/svg+xml; charset=utf-8');
 			return svg;
 		}),
 
@@ -140,8 +135,9 @@ export function exportCommands(ctx: CommandContext) {
 			show = false
 		} = {} as any) {
 			const t = target(sprite);
-			const url = await ex.toPNG(seen(t), t.grid, scale);
-			if (download) deliverDownload(url, `${t.sprite.name}.png`);
+			const bytes = await ex.toPNGBytes(seen(t), t.grid, scale);
+			if (download) deliverFile(bytes, `${t.sprite.name}.png`, 'image/png');
+			const url = ex.toDataURL(bytes, 'image/png');
 			if (show) deliverShow(url, t.sprite.name);
 			return url;
 		}),
@@ -168,7 +164,7 @@ export function exportCommands(ctx: CommandContext) {
 			const set = session.requireSet();
 			const anim = animOf(animation);
 			if (!anim.frames.length) throw new Error(`animation "${anim.name}" has no frames`);
-			const url = await ex.toContactSheet(set.sprites, anim.frames, set.grid, {
+			const bytes = await ex.toContactSheetBytes(set.sprites, anim.frames, set.grid, {
 				cols,
 				scale,
 				gap,
@@ -176,7 +172,8 @@ export function exportCommands(ctx: CommandContext) {
 				transitions
 			});
 			if (download)
-				deliverDownload(url, `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}-sheet.png`);
+				deliverFile(bytes, `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}-sheet.png`, 'image/png');
+			const url = ex.toDataURL(bytes, 'image/png');
 			if (show) deliverShow(url, `${anim.name} — ${anim.frames.length} frames`);
 			return {
 				animation: anim.name,
@@ -212,8 +209,8 @@ export function exportCommands(ctx: CommandContext) {
 				transitions
 			});
 			const file = `${ex.safeFile(set.name)}-${ex.safeFile(anim.name)}.png`;
-			const url = download || show || dataUrl ? ex.toDataURL(png, 'image/png') : undefined;
-			if (download) deliverDownload(url!, file);
+			if (download) deliverFile(png, file, 'image/png');
+			const url = show || dataUrl ? ex.toDataURL(png, 'image/png') : undefined;
 			if (show)
 				deliverShow(url!, `${anim.name} — ${frames} frames, ${(png.length / 1024).toFixed(1)} KB`);
 			return {
@@ -254,8 +251,8 @@ export function exportCommands(ctx: CommandContext) {
 			const lightable = anim.frames.every((f) =>
 				set.sprites.some((s) => s.name === `${f.sprite}.n`)
 			);
-			const { url, meta } = normals
-				? await ex.toSpritesheet(
+			const { png, meta } = normals
+				? await ex.toSpritesheetBytes(
 						set.sprites,
 						ex.normalFrames(set.sprites, anim.frames),
 						set.grid,
@@ -269,7 +266,7 @@ export function exportCommands(ctx: CommandContext) {
 							image: `${base}.png`
 						}
 					)
-				: await ex.toSpritesheet(set.sprites, anim.frames, set.grid, {
+				: await ex.toSpritesheetBytes(set.sprites, anim.frames, set.grid, {
 						cols,
 						scale,
 						effects,
@@ -278,18 +275,19 @@ export function exportCommands(ctx: CommandContext) {
 						...(lightable ? { normalImage: `${stem}_n.png` } : {})
 					});
 			if (download) {
-				deliverDownload(url, `${base}.png`);
+				deliverFile(png, `${base}.png`, 'image/png');
 				deliverJSON(meta, `${base}.json`);
 			}
+			const url = ex.toDataURL(png, 'image/png');
 			if (show) deliverShow(url, `${base}.png`);
 			return { animation: anim.name, ...meta, url };
 		}),
 
 		export_ico: ro(async function ({ sprite, sizes = [16, 32, 48], download = false } = {} as any) {
 			const t = target(sprite);
-			const url = await ex.toICO(seen(t), t.grid, sizes);
-			if (download) deliverDownload(url, `${t.sprite.name}.ico`);
-			return url;
+			const bytes = await ex.toICOBytes(seen(t), t.grid, sizes);
+			if (download) deliverFile(bytes, `${t.sprite.name}.ico`, 'image/x-icon');
+			return ex.toDataURL(bytes, 'image/x-icon');
 		}),
 
 		export_zip: ro(async function ({
@@ -308,18 +306,15 @@ export function exportCommands(ctx: CommandContext) {
 				transitions,
 				animations
 			});
-			if (download) await deliverBlob(blob, filename);
+			const bytes = download || base64 ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+			if (download) deliverFile(bytes!, filename, 'application/zip');
 			const out: Record<string, unknown> = {
 				filename,
 				bytes: blob.size,
 				files,
 				sha256: await hashOf(blob)
 			};
-			if (base64) {
-				let bin = '';
-				for (const b of new Uint8Array(await blob.arrayBuffer())) bin += String.fromCharCode(b);
-				out.base64 = btoa(bin);
-			}
+			if (base64) out.base64 = ex.toBase64(bytes!);
 			return out;
 		}),
 
@@ -401,7 +396,7 @@ export function exportCommands(ctx: CommandContext) {
 				effects,
 				transitions
 			});
-			if (download) deliverDownload(svg, `${set.name}-${anim.name}.svg`);
+			if (download) deliverFile(svg, `${set.name}-${anim.name}.svg`, 'image/svg+xml; charset=utf-8');
 			return svg;
 		})
 	};

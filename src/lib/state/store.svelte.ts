@@ -41,9 +41,7 @@ class Editor {
 			},
 			isRawHeld: () => this.peekKey || this.peekPointer,
 			decodeImage: browser.decodeImageBrowser,
-			download: browser.download,
-			downloadBlob: browser.downloadBlob,
-			downloadJSON: browser.downloadJSON,
+			writeFile: browser.downloadFile,
 			show: browser.show
 		});
 

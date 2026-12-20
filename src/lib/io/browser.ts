@@ -72,7 +72,8 @@ export function show(url: string, title: string) {
 	return title;
 }
 
-export function downloadBlob(blob: Blob, filename: string) {
+export function downloadFile(data: Uint8Array | string, filename: string, mime: string): void {
+	const blob = new Blob([data as BlobPart], { type: mime });
 	const href = URL.createObjectURL(blob);
 	const a = document.createElement('a');
 	a.href = href;
@@ -80,19 +81,6 @@ export function downloadBlob(blob: Blob, filename: string) {
 	a.click();
 	// give the click a tick to start before the URL is invalidated
 	setTimeout(() => URL.revokeObjectURL(href), 10_000);
-}
-
-export const downloadJSON = (data: unknown, filename: string) =>
-	downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), filename);
-
-export function download(data: string, filename: string) {
-	const href = data.startsWith('data:')
-		? data
-		: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(data);
-	const a = document.createElement('a');
-	a.href = href;
-	a.download = filename;
-	a.click();
 }
 
 // ---- browser image decoding (PNG, JPEG, WebP, GIF, SVG, Blob, URL, ImageBitmap) ----

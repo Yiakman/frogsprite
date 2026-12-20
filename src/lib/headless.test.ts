@@ -36,6 +36,10 @@ test('createFrogsprite writes PNG, SVG, spritesheet, APNG, ZIP, lit HTML, and JS
 
 		const pngUrl = await fs.export_png({ sprite: 'idle', scale: 2, download: true });
 		fs.export_svg({ sprite: 'idle', download: true });
+		fs.export_animated_svg({ animation: 'jump', download: true });
+		await fs.export_ico({ sprite: 'idle', sizes: [16], download: true });
+		await fs.export_normal_map({ sprite: 'idle', scale: 2, download: true });
+		await fs.contact_sheet({ animation: 'jump', scale: 1, download: true });
 		await fs.export_spritesheet({ scale: 2, download: true });
 		await fs.export_apng({ scale: 2, download: true });
 		await fs.export_lit({ animation: 'jump', download: true });
@@ -58,12 +62,16 @@ test('createFrogsprite writes PNG, SVG, spritesheet, APNG, ZIP, lit HTML, and JS
 		const zipBytes = readFileSync(join(outDir, 'frog.zip'));
 		assert.equal(sha(zipBytes), zipRes.sha256);
 
-		// Verify SVG, APNG, lit HTML, and JSON exist on disk
+		// Verify SVG, animated SVG, ICO, normal map, contact sheet, APNG, lit HTML, and JSON exist on disk
 		assert.match(readFileSync(join(outDir, 'idle.svg'), 'utf8'), /^<svg /);
+		assert.match(readFileSync(join(outDir, 'frog-jump.svg'), 'utf8'), /@keyframes f0/);
+		assert.ok(existsSync(join(outDir, 'idle.ico')));
+		assert.equal((await decodePNG(readFileSync(join(outDir, 'idle_n.png')))).width, 16);
+		assert.ok(existsSync(join(outDir, 'frog-jump-sheet.png')));
 		assert.ok(existsSync(join(outDir, 'frog-jump.png')));
 		assert.match(readFileSync(join(outDir, 'jump-lit.html'), 'utf8'), /<!doctype html>/);
 		assert.equal(JSON.parse(readFileSync(join(outDir, 'frog.json'), 'utf8')).name, 'frog');
-		assert.ok(written.length >= 8);
+		assert.ok(written.length >= 12);
 	} finally {
 		rmSync(outDir, { recursive: true, force: true });
 	}
