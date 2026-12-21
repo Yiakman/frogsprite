@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { checkpoint, frogsprite as fs } from '../api/commands';
+	import { frogsprite as fs } from '../api/commands';
 	import { form, notify } from './Dialog.svelte';
 	import { toSVG } from '../io/export';
 	import { compose } from '../core/fx';
@@ -77,10 +77,10 @@
 		if (!set || !anim) return;
 		const sprite = editor.shown?.name ?? set.sprites[0]?.name;
 		if (!sprite) return;
-		checkpoint();
-		anim.frames.push({ sprite, ms: 120 });
-		editor.save();
-		editor.viewFrame(anim.frames.length - 1);
+		run(() => {
+			const { index } = fs.add_frame(sprite, { ms: 120 });
+			editor.viewFrame(index);
+		});
 	}
 
 	const newAnimation = () =>
@@ -121,9 +121,9 @@
 				const ms = activeFrame?.ms ?? 120;
 				fs.batch(() => {
 					fs.clone_sprite(src, name);
-					anim.frames.push({ sprite: name, ms });
+					fs.add_frame(name, { ms });
 				});
-				editor.viewFrame(anim.frames.length - 1);
+				editor.viewFrame(editor.frames.length - 1);
 			}
 		});
 	}
@@ -136,31 +136,6 @@
 			fs.copy_frames(anim.name, { which: at, to: anim.name, at: at + 1 });
 			editor.viewFrame(at + 1);
 		});
-	}
-
-	function reorder(from: number, to: number) {
-		const anim = editor.anim;
-		if (!anim || from === to) return;
-		const heldAt = editor.frame;
-		const inspectAt = editor.inspectIndex;
-		checkpoint();
-		const [item] = anim.frames.splice(from, 1);
-		anim.frames.splice(to, 0, item);
-		editor.save();
-		if (heldAt >= 0) {
-			let next = heldAt;
-			if (heldAt === from) next = to;
-			else if (from < to && heldAt > from && heldAt <= to) next = heldAt - 1;
-			else if (from > to && heldAt >= to && heldAt < from) next = heldAt + 1;
-			if (next !== heldAt) editor.viewFrame(next);
-		}
-		if (inspectAt >= 0) {
-			let nextInspect = inspectAt;
-			if (inspectAt === from) nextInspect = to;
-			else if (from < to && inspectAt > from && inspectAt <= to) nextInspect = inspectAt - 1;
-			else if (from > to && inspectAt >= to && inspectAt < from) nextInspect = inspectAt + 1;
-			editor.inspectIndex = nextInspect;
-		}
 	}
 
 	let dragging = $state<number | null>(null);
@@ -185,7 +160,7 @@
 		over = null;
 		if (from == null || from === i) return;
 		skipClick = true;
-		reorder(from, i);
+		run(() => fs.move_frame(from, i));
 	}
 	function dragEnd() {
 		if (dragging !== null) skipClick = true;

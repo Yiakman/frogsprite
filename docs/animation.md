@@ -10,6 +10,12 @@ A set holds as many animations as you like, all over the same sprites.
 - `set_animation(frames, name?)` — replace the frames of the active animation, or of `name`.
   Either is created if it isn't there yet, so a fresh set needs no ceremony. `ms` is how long that
   frame is held.
+- `add_frame(sprite, { ms = 120, at?, animation? })` — insert a frame (appending by default)
+- `update_frame(target, { sprite?, ms? }, animation?)` — change `sprite` and/or `ms` on one frame,
+  a list of them, or `'*'` (effect fields remain on `set_effects`)
+- `remove_frame(target, animation?)` — remove one frame, a list of them, or `'*'`
+- `move_frame(from, to, animation?)` — move a frame from index `from` to index `to`, keeping active
+  playback/inspect tracking aligned
 
 ```js
 set_animation([
