@@ -73,3 +73,19 @@ test('createHistory produces independent stacks per session', () => {
 	assert.equal(a.undo({ raw: 'A3', sel })?.raw, 'A2');
 	assert.deepEqual(b.depth(), { past: 1, future: 0 });
 });
+
+test('createHistory(0) disables stacks and rejects negative or non-integer limits', () => {
+	const h = createHistory(0);
+	const sel = { pkg: 'p', set: 's', sprite: 'a', anim: 'walk', layer: 'layer-0' };
+	h.push({ raw: 'A', sel });
+	h.begin({ raw: 'B', sel });
+	h.push({ raw: 'C', sel });
+	h.end();
+	h.rollback();
+	assert.deepEqual(h.depth(), { past: 0, future: 0 });
+	assert.equal(h.undo({ raw: 'D', sel }), null);
+	assert.equal(h.redo({ raw: 'D', sel }), null);
+
+	assert.throws(() => createHistory(-1), /non-negative integer/);
+	assert.throws(() => createHistory(1.5), /non-negative integer/);
+});

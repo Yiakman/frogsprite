@@ -4,7 +4,7 @@
 // `store.svelte.ts` wraps a `Session` with Svelte 5 reactivity for the web UI; headless scripts
 // and `node --test` instantiate `Session` directly with an in-memory default host.
 import { compose, progress, steps } from './fx.ts';
-import { createHistory, type Entry, type History } from './history.ts';
+import { createHistory, DEFAULT_LIMIT, type Entry, type History } from './history.ts';
 import { flatten, isLinked, layerOf } from './layers.ts';
 import { normaliseSwatches, PALETTE, toIndex as paletteToIndex } from './palette.ts';
 import { targetLayer, type Selection } from './selection.ts';
@@ -12,7 +12,7 @@ import type { Frame, Layer, Package, Sprite } from './types.ts';
 import type { ImageDecoder } from '../io/image.ts';
 import * as storage from '../io/storage.ts';
 
-export type ChangeKind = 'doc' | 'selection' | 'playback' | 'view' | 'raw';
+export type ChangeKind = 'doc' | 'selection' | 'playback' | 'view' | 'raw' | 'canvas';
 
 export type SessionHost = {
 	/**
@@ -32,6 +32,8 @@ export type SessionHost = {
 	isRawHeld?: () => boolean;
 	/** Image decoder for `import_image`; omitted defaults to pure-JS PNG decoding. */
 	decodeImage?: ImageDecoder;
+	/** Maximum undo snapshots retained (`0` disables history and skips snapshot serialization). */
+	historyLimit?: number;
 	/** File delivery hooks for `{ download: true }` / `{ show: true }`. */
 	writeFile?: (data: Uint8Array | string, filename: string, mime: string) => void;
 	show?: (url: string, title: string) => string;
@@ -70,19 +72,26 @@ export class Session {
 	phase = 0;
 	/** True only while the playback timer is advancing frames. */
 	running = false;
-	/** Bumped on every committed document mutation (`save()`). */
+	/** Bumped on every committed document mutation (`save()` / `settle()`). */
 	revision = 0;
 
-	readonly history: History = createHistory();
+	readonly #historyEnabled: boolean;
+	readonly history: History;
 	readonly host: SessionHost;
 
 	#timer: ReturnType<typeof setTimeout> | undefined;
 	#listeners = new Set<(kind: ChangeKind) => void>();
 	#batching = false;
 	#stroke: string | undefined;
+	#strokeOpen = false;
+	#strokeDirty = false;
+	#lastRaw: string | undefined;
 
 	constructor(host: SessionHost = {}) {
 		this.host = host;
+		const limit = host.historyLimit ?? DEFAULT_LIMIT;
+		this.history = createHistory(limit);
+		this.#historyEnabled = limit > 0;
 		this.#packages = host.wrap ? host.wrap<Package[]>([]) : [];
 	}
 
@@ -91,6 +100,7 @@ export class Session {
 	}
 	set packages(value: Package[]) {
 		this.#packages = this.host.wrap ? this.host.wrap(value) : value;
+		this.#lastRaw = undefined;
 	}
 
 	subscribe(fn: (kind: ChangeKind) => void): () => void {
@@ -342,39 +352,68 @@ export class Session {
 
 	// ---- history, transactions & persistence -------------------------------
 
+	#raw(): string {
+		if (this.#lastRaw === undefined) {
+			this.#lastRaw = storage.serialise(this.packages);
+		}
+		return this.#lastRaw;
+	}
+
 	snap(): Entry {
 		return {
-			raw: storage.serialise(this.packages),
+			raw: this.#raw(),
 			sel: { ...this.sel }
 		};
 	}
 
-	checkpoint(): string {
+	checkpoint(): string | undefined {
+		if (!this.#historyEnabled) return undefined;
 		const entry = this.snap();
+		this.#lastRaw = undefined;
 		this.history.push(entry);
 		return entry.raw;
 	}
 
 	/** Commit a mutation or roll back its snapshot if the serialised document did not change. */
-	settle(before: string | undefined): void {
-		if (before === undefined) return;
-		if (storage.serialise(this.packages) === before) {
+	settle(before: string | undefined, commitWithoutHistory = false): void {
+		if (before === undefined) {
+			if (commitWithoutHistory && !this.#historyEnabled) this.save();
+			return;
+		}
+		const after = storage.serialise(this.packages);
+		if (after === before) {
+			this.#lastRaw = after;
 			this.history.rollback();
 			return;
 		}
-		this.save();
+		this.#commit(after);
 	}
 
 	beginStroke(): void {
+		if (this.#strokeOpen) this.endStroke();
+		this.#strokeOpen = true;
+		this.#strokeDirty = false;
+		if (!this.#historyEnabled) return;
 		const entry = this.snap();
+		this.#lastRaw = undefined;
 		this.history.begin(entry);
 		this.#stroke = entry.raw;
 	}
 
 	endStroke(): void {
-		this.history.end();
-		if (this.#stroke !== undefined) this.settle(this.#stroke);
-		this.#stroke = undefined;
+		const dirty = this.#strokeDirty;
+		this.#strokeOpen = false;
+		this.#strokeDirty = false;
+		if (this.#historyEnabled) {
+			this.history.end();
+			if (this.#stroke !== undefined) {
+				const before = this.#stroke;
+				this.#stroke = undefined;
+				this.settle(before);
+			}
+		} else if (dirty) {
+			this.save();
+		}
 	}
 
 	batch<T>(fn: () => T): T {
@@ -386,25 +425,33 @@ export class Session {
 			return fn();
 		} finally {
 			this.#batching = false;
-			this.settle(before);
+			this.settle(before, true);
 		}
 	}
 
 	#restore(entry: Entry | null): boolean {
 		if (!entry) return false;
+		this.history.end();
+		this.#stroke = undefined;
+		this.#strokeOpen = false;
+		this.#strokeDirty = false;
 		this.stop();
 		this.packages = storage.parse(entry.raw);
 		this.sel = { ...entry.sel };
-		this.save();
+		this.#commit(entry.raw);
 		this.emit('selection');
 		return true;
 	}
 
 	undo() {
+		const d = this.history.depth();
+		if (!d.past) return { ok: false, ...d };
 		return { ok: this.#restore(this.history.undo(this.snap())), ...this.history.depth() };
 	}
 
 	redo() {
+		const d = this.history.depth();
+		if (!d.future) return { ok: false, ...d };
 		return { ok: this.#restore(this.history.redo(this.snap())), ...this.history.depth() };
 	}
 
@@ -412,10 +459,23 @@ export class Session {
 		return this.history.depth();
 	}
 
-	save(): void {
+	#commit(after?: string): void {
+		this.#lastRaw = after;
 		this.revision++;
 		this.emit('doc');
 		this.host.save?.(this.packages);
+	}
+
+	/** Notify live-canvas readers of an in-place pixel write during a drag without bumping
+	 * `revision` or firing full-document UI recomputation / persistence until `endStroke()`. */
+	touchCanvas(): void {
+		this.#lastRaw = undefined;
+		if (this.#strokeOpen) this.#strokeDirty = true;
+		this.emit('canvas');
+	}
+
+	save(): void {
+		this.#commit();
 	}
 
 	flush(): void {

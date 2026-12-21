@@ -592,11 +592,12 @@ frogsprite.batch(() => {
 });
 ```
 
-Every mutating command serialises the whole document twice — once to snapshot for undo, once to see
-whether anything actually moved. That is nothing for one call and ruinous for hundreds, because the
-cost scales with **every package you have open**, not with the sprite you are drawing. Inside a
-batch those two happen once, at the ends. Measured with a 128 grid set loaded: 200 `paint_pixel`
-calls took 7.0 s loose and 38 ms batched.
+Every mutating command caches the last serialised document so back-to-back calls serialise the whole
+document once instead of twice, though the cost still scales with **every package you have open**,
+not with the sprite you are drawing. Inside a `batch()` serialisation happens once at the end
+(reusing the cached pre-batch snapshot when warm). Measured with a 128 grid set loaded before caching: 200 `paint_pixel` calls took 7.0 s loose and
+38 ms batched. Headless `createFrogsprite()` defaults to `historyLimit: 0` (no snapshot
+serialisation at all); pass `{ historyLimit: 50 }` when a script needs `undo()` / `redo()`.
 
 Synchronous only — `await` async commands (`import_image`, `export_zip`) outside it. If `fn` throws,
 the work done so far stands and is undoable in one step.
@@ -617,9 +618,10 @@ not leave you pointing at a sprite that no longer exists. Playback stops. View s
 alone. In the UI a drag counts as one step however many cells it crosses, and **⌘Z / Ctrl+Z** and
 **⇧⌘Z / Ctrl+⇧+Z** are wired to these two commands.
 
-History is **session-only** and holds the last 50 states: it is not persisted, so a reload comes
-back with your saved work and an empty stack. Nothing is lost by that — the document itself is
-saved as usual.
+History is **session-only** and holds the last 50 states in the browser (`createFrogsprite()` defaults
+to `historyLimit: 0` in headless Node — pass `{ historyLimit: 50 }` to enable it): it is not
+persisted, so a reload comes back with your saved work and an empty stack. Nothing is lost by that —
+the document itself is saved as usual.
 
 ```js
 frogsprite.clear();          // …a mistake
@@ -675,7 +677,7 @@ frogsprite.export_animated_svg();
 | --- | --- |
 | `src/lib/api/engine.ts` | framework-free `createEngine()` composing the modular domain commands (`structure`, `painting`, `layers`, `animation`, `export`, `inspection`, `context`) — tested directly under `node --test` |
 | `src/lib/api/commands.ts` | thin browser binding (`window.frogsprite` + drag/drop `importFiles`) |
-| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir })`, `createNodeHost`, PNG codecs) — writes `{ download: true }` exports straight to disk |
+| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir, historyLimit })`, `createNodeHost`, PNG codecs) — defaults to `historyLimit: 0` and writes `{ download: true }` exports straight to disk |
 | `bin/frogsprite.js` | CLI: launches the browser SPA by default, or runs headless scripts via `frogsprite run <script> [--out <dir>]` |
 | `src/lib/state/store.svelte.ts` | thin Svelte 5 reactive adapter (`createSubscriber`) over `Session` plus UI-only state |
 | `src/lib/core/` | the framework-free engine below — no Svelte, no DOM, so `npm test` runs all of it |

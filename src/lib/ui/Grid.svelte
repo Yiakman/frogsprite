@@ -19,21 +19,20 @@
 	);
 	const silhouette = $derived(editor.silhouette ? PALETTE[editor.silhouette] : null);
 
-	let painting = $state(false);
+	let painting = false;
 	let dropping = $state(false);
 	let canvas: HTMLCanvasElement | undefined = $state();
 	let onionCanvas: HTMLCanvasElement | undefined = $state();
 	/** cell under the pointer, or -1 — drawn as one moving outline instead of a :hover per cell */
 	let hover = $state(-1);
 
+	const shownPixels = $derived(editor.shownPixels);
+
 	/** What the pointer is actually over: coordinates plus the palette index shown there. The whole
 	 * API is coordinate-addressed, so reading `x7,y3` off the canvas is how you write the
 	 * `paint_pixel(7, 3, …)` call. `shownPixels` is the same buffer the canvas draws, so the index
 	 * is what you see, effects included. */
-	const hoverIdx = $derived.by(() => {
-		const p = editor.shownPixels;
-		return p && hover >= 0 ? p[hover] : -1;
-	});
+	const hoverIdx = $derived(hover >= 0 && shownPixels ? shownPixels[hover] : -1);
 
 	// Mac uses ⌘, everyone else Ctrl — same shortcut, just named for the keyboard it's on.
 	const mac = navigator.platform?.startsWith('Mac') ?? false;
@@ -73,9 +72,8 @@
 
 	// The canvas is one element whatever the grid size, so a redraw costs the same at 128 as at 8.
 	$effect(() => {
-		const pixels = editor.shownPixels; // already reads `revision`, which Svelte cannot see for it
-		if (!canvas || !pixels) return;
-		render(canvas.getContext('2d')!, pixels, grid, grid, silhouette ?? undefined);
+		if (!canvas || !shownPixels) return;
+		render(canvas.getContext('2d')!, shownPixels, grid, grid, silhouette ?? undefined);
 	});
 
 	// Onion is a second pass under the head — not baked into shownPixels, so paint and exports stay
@@ -126,6 +124,17 @@
 
 	/** The cell the stroke was last on, or -1 between strokes. */
 	let from = -1;
+	/** True once a stroke has actually modified a pixel and called `beginStroke()`. */
+	let strokeStarted = false;
+
+	function finishStroke() {
+		if (!painting && !strokeStarted) return;
+		painting = false;
+		if (strokeStarted) {
+			strokeStarted = false;
+			endStroke();
+		}
+	}
 
 	function paint(i: number) {
 		if (!live || i < 0 || i === from) return; // a drag re-enters the same cell constantly
@@ -137,8 +146,12 @@
 		const pixels = layer.pixels;
 		const prev = from;
 		from = i;
+		if (prev < 0 && pixels[i] === editor.color) return; // a click on a cell already that colour
+		if (!strokeStarted) {
+			beginStroke();
+			strokeStarted = true;
+		}
 		if (prev < 0) {
-			if (pixels[i] === editor.color) return; // a click on a cell already that colour
 			pixels[i] = editor.color;
 		} else {
 			// pointermove samples every few cells at most — join them up rather than dotting the
@@ -146,7 +159,7 @@
 			const g = grid;
 			line(pixels, g, prev % g, (prev / g) | 0, i % g, (i / g) | 0, editor.color);
 		}
-		editor.save();
+		editor.touchCanvas();
 	}
 
 	/** Which cell the pointer is over, from where it landed on the canvas — or -1 for outside it. */
@@ -159,10 +172,9 @@
 </script>
 
 <svelte:window
-	onpointerup={() => {
-		painting = false;
-		endStroke();
-	}}
+	onpointerup={finishStroke}
+	onpointercancel={finishStroke}
+	onblur={finishStroke}
 />
 
 <!-- the canvas cell: a scrolling stage with the context bar pinned under it -->
@@ -209,10 +221,10 @@
 					height={grid}
 					aria-hidden="true"
 					onpointerdown={(e) => {
+						if (e.button !== 0 || !live) return;
+						finishStroke();
 						painting = true;
 						from = -1; // a new stroke starts where it lands, not where the last one ended
-						// one snapshot for the whole drag, not one per cell it crosses
-						if (live) beginStroke();
 						paint(cellOf(e));
 					}}
 					onpointermove={(e) => {

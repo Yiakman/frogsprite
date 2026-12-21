@@ -55,10 +55,13 @@ export function createNodeHost(
 /**
  * Create a ready-to-use headless `frogsprite` engine in Node.js.
  * Exports called with `{ download: true }` write directly to `outDir` (default `process.cwd()`).
+ * Undo history defaults to `historyLimit: 0` (disabled) so scripts skip snapshot serialization;
+ * pass `{ historyLimit: 50 }` to enable undo/redo.
  */
 export function createFrogsprite({
 	outDir = process.cwd(),
-	onWrite
-}: { outDir?: string; onWrite?: (path: string) => void } = {}): FrogspriteEngine {
-	return createEngine(new Session(createNodeHost(outDir, { onWrite })));
+	onWrite,
+	historyLimit = 0
+}: { outDir?: string; onWrite?: (path: string) => void; historyLimit?: number } = {}): FrogspriteEngine {
+	return createEngine(new Session({ ...createNodeHost(outDir, { onWrite }), historyLimit }));
 }

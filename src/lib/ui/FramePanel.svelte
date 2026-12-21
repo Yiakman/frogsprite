@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { beginStroke, checkpoint, endStroke, frogsprite as fs } from '../api/commands';
+	import { checkpoint, frogsprite as fs } from '../api/commands';
 	import { form, notify } from './Dialog.svelte';
 	import { steps, TRANSITIONS, type EffectPatch, type LayerViewPatch } from '../core/fx';
 	import { isLinked } from '../core/layers';
@@ -139,15 +139,12 @@
 
 	function preset(p: Preset) {
 		const n = editor.frames.length;
-		// A preset is one gesture, like a drag is: begin/end fold the set_effects() snapshots inside
-		// it into a single step, so Hue cycle costs one ⌘Z rather than six.
-		beginStroke();
+		// A preset is one gesture: batch() collapses all set_effects() calls inside it into a
+		// single snapshot, one undo step, and one save (even if a call throws halfway).
 		try {
-			p.run(n);
+			fs.batch(() => p.run(n));
 		} catch (e) {
 			notify((e as Error).message);
-		} finally {
-			endStroke();
 		}
 	}
 
