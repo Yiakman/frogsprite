@@ -110,18 +110,51 @@ test('download and show delegate to SessionHost and refuse clearly when headless
 	await assert.rejects(() => bare.export_png({ download: true }), /download: true requires/);
 	await assert.rejects(() => bare.export_png({ show: true }), /show: true requires/);
 
-	const downloads: string[] = [];
+	const downloads: { file: string; mime: string; isBytes: boolean }[] = [];
 	const shown: string[] = [];
 	const withHost = setup({
-		download: (_data: string, file: string) => downloads.push(file),
-		downloadJSON: (_data: unknown, file: string) => downloads.push(file),
-		downloadBlob: (_blob: Blob, file: string) => downloads.push(file),
+		writeFile: (data: Uint8Array | string, file: string, mime: string) =>
+			downloads.push({ file, mime, isBytes: data instanceof Uint8Array }),
 		show: (_url: string, title: string) => {
 			shown.push(title);
 			return title;
 		}
 	});
 	await withHost.export_spritesheet({ download: true, show: true });
-	assert.deepEqual(downloads, ['frog-jump-sheet.png', 'frog-jump-sheet.json']);
+	await withHost.export_ico({ sprite: 'idle', download: true });
+	await withHost.export_svg({ sprite: 'idle', download: true });
+	withHost.normals_from_sprite('*');
+	await withHost.export_lit({ animation: 'jump', download: true });
+	assert.deepEqual(downloads, [
+		{ file: 'frog-jump-sheet.png', mime: 'image/png', isBytes: true },
+		{ file: 'frog-jump-sheet.json', mime: 'application/json', isBytes: false },
+		{ file: 'idle.ico', mime: 'image/x-icon', isBytes: true },
+		{ file: 'idle.svg', mime: 'image/svg+xml; charset=utf-8', isBytes: false },
+		{ file: 'jump-lit.html', mime: 'text/html; charset=utf-8', isBytes: false }
+	]);
 	assert.deepEqual(shown, ['frog-jump-sheet.png']);
+});
+
+test('all exporters sanitize set, sprite, and animation names via safeFile', async () => {
+	const files: string[] = [];
+	const fs = createEngine(new Session({ writeFile: (_d, file) => files.push(file) }));
+	fs.new_package('p');
+	fs.new_set('my set/1', 8);
+	fs.new_sprite('hero/idle 0');
+	fs.shapes.square(1, 1, 2, '#ff0000');
+	fs.set_animation([{ sprite: 'hero/idle 0', ms: 100 }], 'run/fast 1');
+
+	fs.export_svg({ download: true });
+	await fs.export_png({ download: true });
+	await fs.export_ico({ sizes: [16], download: true });
+	fs.export_animated_svg({ download: true });
+	await fs.export_apng({ download: true });
+
+	assert.deepEqual(files, [
+		'hero_idle_0.svg',
+		'hero_idle_0.png',
+		'hero_idle_0.ico',
+		'my_set_1-run_fast_1.svg',
+		'my_set_1-run_fast_1.png'
+	]);
 });

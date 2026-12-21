@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import * as history from './history.ts';
+import { createHistory } from './history.ts';
 
 test('history walks back and forward, coalesces strokes, and drops the future on a new edit', () => {
-	history.reset();
+	const history = createHistory();
 	const sel = { pkg: 'p', set: 's', sprite: 'a', anim: 'walk', layer: 'layer-0' };
 	const at = (raw: string) => ({ raw, sel });
 
@@ -39,7 +39,7 @@ test('history walks back and forward, coalesces strokes, and drops the future on
 });
 
 test('a push can be taken back, redo branch and all', () => {
-	history.reset();
+	const history = createHistory();
 	const sel = { pkg: 'p', set: 's', sprite: 'a', anim: 'walk', layer: 'layer-0' };
 	const at = (raw: string) => ({ raw, sel });
 
@@ -62,8 +62,8 @@ test('a push can be taken back, redo branch and all', () => {
 });
 
 test('createHistory produces independent stacks per session', () => {
-	const a = history.createHistory(3);
-	const b = history.createHistory(3);
+	const a = createHistory(3);
+	const b = createHistory(3);
 	const sel = { pkg: 'p', set: 's', sprite: 'a', anim: 'walk', layer: 'layer-0' };
 	a.push({ raw: 'A1', sel });
 	a.push({ raw: 'A2', sel });

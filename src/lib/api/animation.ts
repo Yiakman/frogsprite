@@ -18,7 +18,7 @@ import type { CommandContext } from './context.ts';
 const FRAME_KEYS = new Set(['sprite', 'ms', 'fx', 'trail', 'transition', 'layers']);
 
 export function animationCommands(ctx: CommandContext) {
-	const { session, mut, ro } = ctx;
+	const { session, mut, ro, animOf } = ctx;
 
 	return {
 		new_animation: mut(function (name: string) {
@@ -102,11 +102,7 @@ export function animationCommands(ctx: CommandContext) {
 			patch: EffectPatch,
 			animation?: string
 		) {
-			const set = session.requireSet();
-			const anim = animation
-				? set.animations.find((a) => a.name === animation)
-				: session.requireAnimation();
-			if (!anim) throw new Error(`no animation "${animation}" in set "${set.name}"`);
+			const anim = animOf(animation);
 			if (!anim.frames.length) throw new Error(`animation "${anim.name}" has no frames`);
 			if (!patch || typeof patch !== 'object') throw new Error('patch must be an object');
 

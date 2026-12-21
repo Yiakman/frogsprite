@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nearestIndex, PALETTE, toIndex } from '../core/palette.ts';
-import { toPNG, toPNGBytes } from './export.ts';
+import { toDataURL, toPNGBytes } from './export.ts';
 import { adjust, contentBounds, cropRect, imageToPixels, knockout, layout, normalise, sampleInto } from './image.ts';
 
 /** Build RGBA data from rows of [r,g,b,a] tuples. */
@@ -198,7 +198,7 @@ test('imageToPixels decodes PNG bytes, Blobs, and data URLs headlessly without a
 	const fromBlob = await imageToPixels(new Blob([bytes as BlobPart], { type: 'image/png' }), 2, { pixel: true });
 	assert.deepEqual(fromBlob, [red, 0, 0, blue]);
 
-	const url = await toPNG(src, 2, 2);
+	const url = toDataURL(await toPNGBytes(src, 2, 2), 'image/png');
 	const fromUrl = await imageToPixels(url, 2, { pixel: true });
 	assert.deepEqual(fromUrl, [red, 0, 0, blue]);
 

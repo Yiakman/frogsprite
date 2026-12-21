@@ -33,46 +33,21 @@ function targetPath(outDir: string, filename: string): string {
 	return resolve(outDir, safe);
 }
 
-function decodeDataString(data: string): Uint8Array | string {
-	if (!data.startsWith('data:')) return data;
-	const comma = data.indexOf(',');
-	if (comma < 0) return data;
-	const header = data.slice(0, comma);
-	const payload = data.slice(comma + 1);
-	if (header.includes(';base64')) {
-		return Buffer.from(payload, 'base64');
-	}
-	return decodeURIComponent(payload);
-}
-
 /**
  * Create a Node `SessionHost` that writes `{ download: true }` artifacts directly into `outDir`.
- * PNG/ICO/ZIP/APNG data URLs and Blobs are written as raw binary files; SVG/HTML/JSON as UTF-8.
+ * Binary exports (`Uint8Array`) are written as raw bytes; SVG/HTML/JSON strings as UTF-8.
  */
 export function createNodeHost(
 	outDir = process.cwd(),
 	{ onWrite }: { onWrite?: (path: string) => void } = {}
 ): SessionHost {
 	const dir = resolve(outDir);
-	const record = (path: string) => onWrite?.(path);
 
 	return {
-		download(data: string, filename: string) {
+		writeFile(data: Uint8Array | string, filename: string) {
 			const dest = targetPath(dir, filename);
-			const content = decodeDataString(data);
-			if (typeof content === 'string') writeFileSync(dest, content, 'utf8');
-			else writeFileSync(dest, content);
-			record(dest);
-		},
-		async downloadBlob(blob: Blob, filename: string) {
-			const dest = targetPath(dir, filename);
-			writeFileSync(dest, new Uint8Array(await blob.arrayBuffer()));
-			record(dest);
-		},
-		downloadJSON(data: unknown, filename: string) {
-			const dest = targetPath(dir, filename);
-			writeFileSync(dest, JSON.stringify(data, null, 2), 'utf8');
-			record(dest);
+			writeFileSync(dest, data);
+			onWrite?.(dest);
 		}
 	};
 }

@@ -198,19 +198,6 @@ export async function toContactSheetBytes(
 }
 
 /**
- * Every frame of an animation as one PNG data URL, laid out in a grid and numbered — the whole
- * loop in a single look.
- */
-export async function toContactSheet(
-	sprites: Sprite[],
-	frames: Frame[],
-	grid: number,
-	opts: BakeOptions & { cols?: number; scale?: number; gap?: number } = {}
-): Promise<string> {
-	return toDataURL(await toContactSheetBytes(sprites, frames, grid, opts), 'image/png');
-}
-
-/**
  * The widest or tallest a canvas will actually draw. Past this Safari hands back a blank bitmap
  * rather than an error, so a sheet that crosses it is caught here instead of exported empty.
  */
@@ -386,19 +373,19 @@ export function bakeNormals(pixels: Uint8Array, fx: Frame['fx']): Uint8Array {
 	return out;
 }
 
-/** A normal map as a PNG data URL: labels translated to true normal RGB, which is the only place that happens. */
-export async function toNormalPNG(
+/** Raw normal map PNG bytes: labels translated to true normal RGB, which is the only place that happens. */
+export async function toNormalPNGBytes(
 	pixels: Pixels,
 	grid: number,
 	scale = 1,
 	flipY = false
-): Promise<string> {
+): Promise<Uint8Array> {
 	if (!Number.isInteger(scale) || scale < 1)
 		throw new Error(
 			`normal map scale must be a whole number, got ${scale} — ` +
 				'a fractional one antialiases, inventing colours between two directions'
 		);
-	return toPNG(pixels, grid, scale, normalColors(flipY));
+	return toPNGBytes(pixels, grid, scale, normalColors(flipY));
 }
 
 /** Raw indexed PNG bytes, canvas-free. */
@@ -413,18 +400,12 @@ export async function toPNGBytes(
 	return encodePNG(scaled, size, size, rgbTable(colors), TRANSPARENT);
 }
 
-/** Indexed PNG data URL, canvas-free. */
-export async function toPNG(
+/** Raw ICO bytes containing PNG-compressed images (supported since Vista), canvas-free. */
+export async function toICOBytes(
 	pixels: Pixels,
 	grid: number,
-	scale = 1,
-	colors: readonly string[] = PALETTE
-): Promise<string> {
-	return toDataURL(await toPNGBytes(pixels, grid, scale, colors), 'image/png');
-}
-
-/** ICO containing PNG-compressed images (supported since Vista), canvas-free. */
-export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]): Promise<string> {
+	sizes = [16, 32, 48]
+): Promise<Uint8Array> {
 	const src = asUint8(pixels);
 	const table = rgbTable();
 	const images = await Promise.all(
@@ -452,7 +433,7 @@ export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]):
 		buf.set(img, offset);
 		offset += img.length;
 	});
-	return toDataURL(buf, 'image/x-icon');
+	return buf;
 }
 
 export const safeFile = (s: string) => s.replace(/[^\w.-]+/g, '_') || 'unnamed';
@@ -692,9 +673,17 @@ export async function toAPNG(
 	return { png: await encodeAPNG(out, size, size, rgbTable(), TRANSPARENT), frames: out.length, size };
 }
 
+/** Encode raw bytes as base64 in 32 KB chunks — avoids O(N) string concat and call-stack limits. */
+export function toBase64(data: Uint8Array): string {
+	const CHUNK = 0x8000;
+	const parts: string[] = [];
+	for (let i = 0; i < data.length; i += CHUNK) {
+		parts.push(String.fromCharCode(...data.subarray(i, i + CHUNK)));
+	}
+	return btoa(parts.join(''));
+}
+
 /** Bytes as a `data:` URL — works identically in browsers and Node. */
 export function toDataURL(data: Uint8Array, mime: string) {
-	let bin = '';
-	for (const b of data) bin += String.fromCharCode(b);
-	return `data:${mime};base64,` + btoa(bin);
+	return `data:${mime};base64,${toBase64(data)}`;
 }
