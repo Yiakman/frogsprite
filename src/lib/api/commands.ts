@@ -6,7 +6,6 @@ import { editor } from '../state/store.svelte.ts';
 import { createEngine } from './engine.ts';
 
 export const frogsprite = createEngine(editor.session);
-export const checkpoint = () => editor.session.checkpoint();
 export const beginStroke = () => editor.session.beginStroke();
 export const endStroke = () => editor.session.endStroke();
 
