@@ -11,12 +11,10 @@ import {
 	toAPNG,
 	toBase64,
 	toContactSheetBytes,
-	toICO,
+	toDataURL,
 	toICOBytes,
 	toLitHTML,
-	toNormalPNG,
 	toNormalPNGBytes,
-	toPNG,
 	toPNGBytes,
 	toSpritesheet,
 	toSpritesheetBytes,
@@ -109,25 +107,25 @@ test('toPNG and toPNGBytes emit valid scaled indexed PNGs without a canvas', asy
 	assert.deepEqual(Array.from(img.data.subarray(0, 4)), [255, 0, 0, 255]);
 	assert.deepEqual(Array.from(img.data.subarray(2 * 4, 3 * 4)), [0, 0, 0, 0]);
 
-	const url = await toPNG(Uint8Array.of(red, 0, 0, 0), 2, 1);
+	const url = toDataURL(await toPNGBytes(Uint8Array.of(red, 0, 0, 0), 2, 1), 'image/png');
 	assert.ok(url.startsWith('data:image/png;base64,'));
 	const decoded = await decodePNG(dataUrlBytes(url));
 	assert.equal(decoded.width, 2);
 	assert.deepEqual(Array.from(decoded.data.subarray(0, 4)), [255, 0, 0, 255]);
 });
 
-test('toNormalPNG translates stored direction labels to true normal RGB and rejects fractional scale', async () => {
+test('toNormalPNGBytes translates stored direction labels to true normal RGB and rejects fractional scale', async () => {
 	const flat = LABEL_INDEX[0];
 	const north = LABEL_INDEX[3]; // (0, +S, +S) -> green high in OpenGL, green low with flipY
-	const ogl = await decodePNG(dataUrlBytes(await toNormalPNG(Uint8Array.of(flat, north, 0, 0), 2, 1, false)));
-	const dx = await decodePNG(dataUrlBytes(await toNormalPNG(Uint8Array.of(flat, north, 0, 0), 2, 1, true)));
+	const ogl = await decodePNG(await toNormalPNGBytes(Uint8Array.of(flat, north, 0, 0), 2, 1, false));
+	const dx = await decodePNG(await toNormalPNGBytes(Uint8Array.of(flat, north, 0, 0), 2, 1, true));
 
 	assert.deepEqual(Array.from(ogl.data.subarray(0, 4)), [128, 128, 255, 255], 'flat normal is #8080ff');
 	assert.ok(ogl.data[5] > 180, 'OpenGL north has high green channel');
 	assert.ok(dx.data[5] < 80, 'DirectX flipY inverts green channel');
 	assert.equal(ogl.data[11], 0, 'transparent holes stay transparent');
 
-	await assert.rejects(() => toNormalPNG(Uint8Array.of(flat, 0, 0, 0), 2, 1.5), /whole number/);
+	await assert.rejects(() => toNormalPNGBytes(Uint8Array.of(flat, 0, 0, 0), 2, 1.5), /whole number/);
 });
 
 test('toSpritesheet packs frames, bakes normal flips, and returns exact metadata', async () => {
@@ -230,11 +228,9 @@ test('toContactSheetBytes renders numbered frames on a dark backdrop without a c
 	assert.deepEqual(Array.from(img.data.subarray(cell0, cell0 + 4)), [255, 0, 0, 255]);
 });
 
-test('toICO packs multiple PNG-encoded sizes into a valid ICO container', async () => {
+test('toICOBytes packs multiple PNG-encoded sizes into a valid ICO container', async () => {
 	const red = toIndex('#ff0000');
-	const url = await toICO(Uint8Array.of(red, 0, 0, red), 2, [16, 32]);
-	assert.ok(url.startsWith('data:image/x-icon;base64,'));
-	const buf = dataUrlBytes(url);
+	const buf = await toICOBytes(Uint8Array.of(red, 0, 0, red), 2, [16, 32]);
 	const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 	assert.equal(view.getUint16(2, true), 1, 'ICO type');
 	assert.equal(view.getUint16(4, true), 2, 'two icon sizes');

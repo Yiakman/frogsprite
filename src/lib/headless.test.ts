@@ -40,6 +40,9 @@ test('createFrogsprite writes PNG, SVG, spritesheet, APNG, ZIP, lit HTML, and JS
 		await fs.export_ico({ sprite: 'idle', sizes: [16], download: true });
 		await fs.export_normal_map({ sprite: 'idle', scale: 2, download: true });
 		await fs.contact_sheet({ animation: 'jump', scale: 1, download: true });
+		// Contact sheet and spritesheet share the same default filename stem; verify contact sheet before spritesheet overwrites it
+		const contactDecoded = await decodePNG(readFileSync(join(outDir, 'frog-jump-sheet.png')));
+		assert.equal(contactDecoded.height, 8 + 10 + 8); // 1 row of 8px cell + 10px label + 2 * 4px gap
 		await fs.export_spritesheet({ scale: 2, download: true });
 		await fs.export_apng({ scale: 2, download: true });
 		await fs.export_lit({ animation: 'jump', download: true });
@@ -67,7 +70,6 @@ test('createFrogsprite writes PNG, SVG, spritesheet, APNG, ZIP, lit HTML, and JS
 		assert.match(readFileSync(join(outDir, 'frog-jump.svg'), 'utf8'), /@keyframes f0/);
 		assert.ok(existsSync(join(outDir, 'idle.ico')));
 		assert.equal((await decodePNG(readFileSync(join(outDir, 'idle_n.png')))).width, 16);
-		assert.ok(existsSync(join(outDir, 'frog-jump-sheet.png')));
 		assert.ok(existsSync(join(outDir, 'frog-jump.png')));
 		assert.match(readFileSync(join(outDir, 'jump-lit.html'), 'utf8'), /<!doctype html>/);
 		assert.equal(JSON.parse(readFileSync(join(outDir, 'frog.json'), 'utf8')).name, 'frog');

@@ -327,7 +327,7 @@ export function exportCommands(ctx: CommandContext) {
 				filename,
 				bytes: blob.size,
 				files,
-				sha256: await hashOf(blob)
+				sha256: await hashOf(bytes ?? blob)
 			};
 			if (base64) out.base64 = ex.toBase64(bytes!);
 			return out;

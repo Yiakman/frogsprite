@@ -30,8 +30,9 @@ test('a new palette resolves against the whole cube, not any working set', () =>
 
 test('effects are computed on the full palette, not a working set', () => {
 	const red = toIndex('#ff0000');
-	assert.equal(darken(red, 0.5), darken(red, 0.5));
-	assert.ok(!gameboy().includes(darken(red, 0.5)));
+	const dimmed = darken(red, 0.5);
+	assert.equal(PALETTE[dimmed], '#660000');
+	assert.ok(!gameboy().includes(dimmed));
 });
 
 test('normaliseSwatches dedupes, drops transparent, and refuses an empty set', () => {

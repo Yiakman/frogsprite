@@ -198,19 +198,6 @@ export async function toContactSheetBytes(
 }
 
 /**
- * Every frame of an animation as one PNG data URL, laid out in a grid and numbered — the whole
- * loop in a single look.
- */
-export async function toContactSheet(
-	sprites: Sprite[],
-	frames: Frame[],
-	grid: number,
-	opts: BakeOptions & { cols?: number; scale?: number; gap?: number } = {}
-): Promise<string> {
-	return toDataURL(await toContactSheetBytes(sprites, frames, grid, opts), 'image/png');
-}
-
-/**
  * The widest or tallest a canvas will actually draw. Past this Safari hands back a blank bitmap
  * rather than an error, so a sheet that crosses it is caught here instead of exported empty.
  */
@@ -401,16 +388,6 @@ export async function toNormalPNGBytes(
 	return toPNGBytes(pixels, grid, scale, normalColors(flipY));
 }
 
-/** A normal map as a PNG data URL: labels translated to true normal RGB, which is the only place that happens. */
-export async function toNormalPNG(
-	pixels: Pixels,
-	grid: number,
-	scale = 1,
-	flipY = false
-): Promise<string> {
-	return toDataURL(await toNormalPNGBytes(pixels, grid, scale, flipY), 'image/png');
-}
-
 /** Raw indexed PNG bytes, canvas-free. */
 export async function toPNGBytes(
 	pixels: Pixels,
@@ -421,16 +398,6 @@ export async function toPNGBytes(
 	const size = Math.max(1, Math.round(grid * scale));
 	const scaled = scaleIndices(asUint8(pixels), grid, grid, size, size);
 	return encodePNG(scaled, size, size, rgbTable(colors), TRANSPARENT);
-}
-
-/** Indexed PNG data URL, canvas-free. */
-export async function toPNG(
-	pixels: Pixels,
-	grid: number,
-	scale = 1,
-	colors: readonly string[] = PALETTE
-): Promise<string> {
-	return toDataURL(await toPNGBytes(pixels, grid, scale, colors), 'image/png');
 }
 
 /** Raw ICO bytes containing PNG-compressed images (supported since Vista), canvas-free. */
@@ -467,11 +434,6 @@ export async function toICOBytes(
 		offset += img.length;
 	});
 	return buf;
-}
-
-/** ICO containing PNG-compressed images (supported since Vista), canvas-free. */
-export async function toICO(pixels: Pixels, grid: number, sizes = [16, 32, 48]): Promise<string> {
-	return toDataURL(await toICOBytes(pixels, grid, sizes), 'image/x-icon');
 }
 
 export const safeFile = (s: string) => s.replace(/[^\w.-]+/g, '_') || 'unnamed';

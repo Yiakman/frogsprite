@@ -42,14 +42,12 @@ export function createNodeHost(
 	{ onWrite }: { onWrite?: (path: string) => void } = {}
 ): SessionHost {
 	const dir = resolve(outDir);
-	const record = (path: string) => onWrite?.(path);
 
 	return {
 		writeFile(data: Uint8Array | string, filename: string) {
 			const dest = targetPath(dir, filename);
-			if (typeof data === 'string') writeFileSync(dest, data, 'utf8');
-			else writeFileSync(dest, data);
-			record(dest);
+			writeFileSync(dest, data);
+			onWrite?.(dest);
 		}
 	};
 }
