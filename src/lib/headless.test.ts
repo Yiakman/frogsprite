@@ -123,3 +123,25 @@ export default async function (fs) {
 		rmSync(workDir, { recursive: true, force: true });
 	}
 });
+
+test('createFrogsprite defaults to historyLimit: 0 and supports opting into undo/redo', () => {
+	const fast = createFrogsprite();
+	fast.new_package('demo');
+	fast.new_set('hero', 8);
+	fast.new_sprite('idle');
+	fast.paint_pixel(0, 0, '#ff0000');
+	assert.deepEqual(fast.history(), { past: 0, future: 0 });
+	assert.deepEqual(fast.undo(), { ok: false, past: 0, future: 0 });
+	assert.equal(fast.read_sprite()[0][0], fast.color('#ff0000'));
+
+	const undoable = createFrogsprite({ historyLimit: 50 });
+	undoable.new_package('demo');
+	undoable.new_set('hero', 8);
+	undoable.new_sprite('idle');
+	undoable.paint_pixel(0, 0, '#ff0000');
+	assert.equal(undoable.history().past, 4);
+	assert.equal(undoable.undo().ok, true);
+	assert.equal(undoable.read_sprite()[0][0], 0);
+	assert.equal(undoable.redo().ok, true);
+	assert.equal(undoable.read_sprite()[0][0], undoable.color('#ff0000'));
+});

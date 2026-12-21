@@ -24,10 +24,13 @@ export type History = {
 };
 
 // ponytail: 50 whole documents. A 32×32 set is a few KB; raise it if 128 projects feel cramped.
-const DEFAULT_LIMIT = 50;
+export const DEFAULT_LIMIT = 50;
 
 /** Create an isolated undo/redo stack pair for one session. */
 export function createHistory(limit = DEFAULT_LIMIT): History {
+	if (!Number.isInteger(limit) || limit < 0) {
+		throw new Error(`history limit must be a non-negative integer — got ${limit}`);
+	}
 	const past: Entry[] = [];
 	const future: Entry[] = [];
 	/** true between begin()/end() — one pointer stroke is one undo step, however many cells it paints */
@@ -37,7 +40,7 @@ export function createHistory(limit = DEFAULT_LIMIT): History {
 
 	function push(entry: Entry) {
 		takeBack = null; // a push that does nothing has nothing to take back
-		if (open) return;
+		if (limit === 0 || open) return;
 		if (past[past.length - 1]?.raw === entry.raw) return; // nothing actually moved
 		past.push(entry);
 		const trimmed = past.length > limit ? past.shift() : undefined;

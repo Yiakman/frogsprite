@@ -197,7 +197,7 @@ sharing between devices. That is the one feature that would genuinely require a 
 | path | |
 | --- | --- |
 | `src/lib/api/` | modular, framework-free command engine (`engine`, `context`, `structure`, `painting`, `layers`, `animation`, `export`, `inspection`) plus the thin browser binding `commands.ts` |
-| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir })`) writing `{ download: true }` exports directly to disk |
+| `src/lib/headless.ts` | Node.js entry point (`createFrogsprite({ outDir, historyLimit })`) writing `{ download: true }` exports directly to disk (defaults to `historyLimit: 0`) |
 | `bin/frogsprite.js` | CLI: serves the web UI by default, or executes scripts headlessly via `frogsprite run <script> [--out <dir>]` |
 | `src/lib/state/store.svelte.ts` | thin Svelte 5 reactive adapter (`createSubscriber`) over `Session` |
 | `src/lib/core/` | the framework-free engine (no Svelte, no DOM): `session`, `palette`, `grid`, `shapes`, `fx`, `layers`, `selection`, `history`, `names`, `normals`, `types` |
@@ -250,9 +250,11 @@ sharing between devices. That is the one feature that would genuinely require a 
 - **`rotate` still resamples** — layers do not make free rotation lossless on their own; that needs
   an unrotated source kept alongside the rotated one, which is a separate idea.
 - **Large grids cost snapshot time, not render time** — the canvas redraws in about a millisecond
-  at any size, but every command still serialises the whole document twice for undo, which is
-  ~3.5ms once a project holds a few 128 sprites. Snapshotting only the set that changed is the next
-  move if that ever bites.
+  at any size. Back-to-back commands cache the last serialised snapshot so each mutation serialises
+  the document once instead of twice, and headless `createFrogsprite()` defaults to
+  `historyLimit: 0` to skip snapshot serialisation altogether (pass `{ historyLimit: 50 }` to opt
+  in). Snapshotting only the set that changed is the next move if browser history ever bites on
+  multi-set 128 projects.
 - **No per-layer `trail`** — a trail reaches into other frames, so a per-layer one would have to
   resolve every ghost frame's arrangement of that layer. The other `fx` keys do work per layer.
 - **`stamp` bakes, it does not link** — stamping a sprite copies its pixels once, so editing the

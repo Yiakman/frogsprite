@@ -4,8 +4,9 @@
 // so in-place mutations to `packages` metadata (adding/reordering layers, frames, or frame effects)
 // remain fine-grained reactive across `$derived` and `{#each}` blocks while Svelte leaves the
 // `Uint8Array` pixel buffers unproxied. Coarse channels (`doc`, `selection`, `playback`, `view`,
-// `raw`) bridge scalar/top-level updates via `createSubscriber`, keeping `raw` off `view` so
-// palette clicks and zoom never re-flatten the canvas.
+// `raw`, `canvas`) bridge scalar/top-level updates via `createSubscriber`, keeping `raw` off
+// `view` (so palette clicks and zoom never re-flatten) and `canvas` off `doc` (so live drags
+// redraw only the canvas without rescanning palettes or re-encoding thumbnails per pixel).
 import { createSubscriber } from 'svelte/reactivity';
 import { Session } from '../core/session.ts';
 import type { Frame, Layer, Package, Painted, Sprite } from '../core/types.ts';
@@ -27,6 +28,7 @@ class Editor {
 	#subPlay: () => void;
 	#subView: () => void;
 	#subRaw: () => void;
+	#subCanvas: () => void;
 
 	constructor() {
 		this.session = new Session({
@@ -68,6 +70,11 @@ class Editor {
 		this.#subRaw = createSubscriber((update) =>
 			this.session.subscribe((k) => {
 				if (k === 'raw') update();
+			})
+		);
+		this.#subCanvas = createSubscriber((update) =>
+			this.session.subscribe((k) => {
+				if (k === 'canvas') update();
 			})
 		);
 	}
@@ -230,6 +237,7 @@ class Editor {
 		this.#subSel();
 		this.#subPlay();
 		this.#subRaw();
+		this.#subCanvas();
 		void this.peekKey;
 		void this.peekPointer;
 		return this.session.shownPixels;
@@ -265,6 +273,9 @@ class Editor {
 	}
 	snapshot() {
 		return this.session.snapshot();
+	}
+	touchCanvas() {
+		this.session.touchCanvas();
 	}
 	save() {
 		this.session.save();

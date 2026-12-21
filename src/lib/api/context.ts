@@ -49,11 +49,11 @@ export function createContext(session: Session) {
 			try {
 				out = fn(...args);
 			} catch (e) {
-				session.settle(before);
+				session.settle(before, mutating);
 				throw e;
 			}
-			if (out instanceof Promise) return out.finally(() => session.settle(before));
-			session.settle(before);
+			if (out instanceof Promise) return out.finally(() => session.settle(before, mutating));
+			session.settle(before, mutating);
 			return out;
 		}) as WrappedCommand<T>;
 		w.wrapped = true;
